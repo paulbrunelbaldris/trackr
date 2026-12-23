@@ -1,0 +1,143 @@
+// App shell: tabs, routing (#/today, #/archive, #/day/<date>, #/settings), settings, errors.
+// Each feature renders into <main id="view">; new features add a route and a tab.
+import { CONFIG } from "./config.js";
+import { DataError, clearToken, getToken, needsToken, setToken } from "./data.js";
+import { el } from "./ui.js";
+import { loadIndex, renderArchive, renderArchivedDay, renderToday } from "../features/newsletter/view.js";
+
+const view = document.getElementById("view");
+
+const routes = [
+  { pattern: /^#\/today$/, tab: "today", render: (root) => renderToday(root) },
+  { pattern: /^#\/archive$/, tab: "archive", render: (root) => renderArchive(root) },
+  { pattern: /^#\/day\/(\d{4}-\d{2}-\d{2})$/, tab: "archive", render: (root, m) => renderArchivedDay(root, m[1]) },
+  { pattern: /^#\/settings$/, tab: "settings", render: (root) => renderSettings(root) },
+];
+
+async function route() {
+  const hash = location.hash || "#/today";
+  const match = routes.map((r) => ({ r, m: hash.match(r.pattern) })).find((x) => x.m);
+  if (!match) { location.replace("#/today"); return; }
+  setActiveTab(match.r.tab);
+  view.setAttribute("aria-busy", "true");
+  try {
+    if (match.r.tab !== "settings" && needsToken()) {
+      renderConnect(view);
+    } else {
+      await match.r.render(view, match.m);
+    }
+  } catch (err) {
+    renderError(view, err);
+  } finally {
+    view.removeAttribute("aria-busy");
+    window.scrollTo(0, 0);
+  }
+}
+
+function setActiveTab(tab) {
+  document.querySelectorAll(".tab").forEach((link) => {
+    if (link.dataset.tab === tab) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  });
+}
+
+function renderConnect(root) {
+  root.replaceChildren(
+    el("h1", { class: "page-title" }, "Connect your recaps"),
+    el("p", { class: "lede" },
+      "Your recaps are kept in your private GitHub repository. Add a read-only access key once and this phone will remember it."),
+    el("a", { class: "button", href: "#/settings" }, "Add access key"),
+  );
+}
+
+function renderError(root, err) {
+  const kind = err instanceof DataError ? err.kind : "server";
+  const messages = {
+    "no-token": ["Connect your recaps", "Add your access key in Settings to load the recaps."],
+    auth: ["Access key not accepted", "GitHub rejected the saved key. It may have been deleted or have expired. Add a new one in Settings."],
+    missing: ["Recaps not found",
+      CONFIG.dataMode === "github"
+        ? `Check that the access key can read the repository ${CONFIG.repo}, or wait for the first morning run.`
+        : "No recap files in data/newsletter yet. Run python -m newsletter.recap --publish --dry-run."],
+    offline: ["You're offline", "This page isn't saved on the phone yet. It will load when you're back online."],
+    server: ["Something went wrong", err.message || "Try again in a moment."],
+  };
+  const [title, text] = messages[kind] || messages.server;
+  const retry = el("button", { class: "button", type: "button" }, "Try again");
+  retry.addEventListener("click", route);
+  const showSettings = kind === "auth" || kind === "missing" || kind === "no-token";
+  root.replaceChildren(
+    el("h1", { class: "page-title" }, title),
+    el("p", { class: "lede" }, text),
+    showSettings ? el("a", { class: "button", href: "#/settings" }, "Open Settings") : retry,
+  );
+}
+
+async function renderSettings(root) {
+  const input = el("input", {
+    id: "token", type: "password", autocomplete: "off", autocapitalize: "off", spellcheck: "false",
+    placeholder: "github_pat_…", value: getToken(),
+  });
+  const status = el("p", { class: "field-status", role: "status" });
+  const save = el("button", { class: "button", type: "submit" }, "Save key");
+  const remove = el("button", { class: "text-button", type: "button" }, "Remove key");
+  const form = el("form", { class: "field" },
+    el("label", { for: "token" }, "Access key"),
+    input,
+    el("p", { class: "hint" },
+      `A fine-grained GitHub token with read-only access to Contents of ${CONFIG.repo}. It stays on this phone.`),
+    el("div", { class: "row" }, save, remove),
+    status);
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!input.value.trim()) { status.textContent = "Paste a key first."; return; }
+    setToken(input.value);
+    status.textContent = "Checking the key…";
+    try {
+      await loadIndex();
+      status.textContent = "Key saved. Your recaps are ready.";
+    } catch (err) {
+      status.textContent = err instanceof DataError && err.kind === "offline"
+        ? "Key saved. It will be checked when you're online."
+        : "Key saved, but GitHub didn't accept it. Check that it can read the repository.";
+    }
+  });
+  remove.addEventListener("click", () => {
+    clearToken();
+    input.value = "";
+    status.textContent = "Key removed from this phone.";
+  });
+
+  const update = el("button", { class: "button secondary", type: "button" }, "Check for updates");
+  const updateStatus = el("p", { class: "field-status", role: "status" });
+  update.addEventListener("click", async () => {
+    updateStatus.textContent = "Checking…";
+    const registration = await navigator.serviceWorker?.getRegistration();
+    await registration?.update();
+    updateStatus.textContent = "Up to date. New recaps load each time you open Today.";
+  });
+
+  root.replaceChildren(
+    el("h1", { class: "page-title" }, "Settings"),
+    el("section", { class: "settings-group", "aria-label": "GitHub access" },
+      el("h2", { class: "section-title" }, "GitHub access"),
+      CONFIG.dataMode === "local"
+        ? el("p", { class: "hint" }, "Development mode: reading data from the project folder, no key needed.")
+        : form),
+    el("section", { class: "settings-group", "aria-label": "App" },
+      el("h2", { class: "section-title" }, "App"),
+      el("div", { class: "row" }, update),
+      updateStatus,
+      el("p", { class: "hint" }, `Version ${CONFIG.version}. Recaps are prepared every morning at 8:15 (9:15 in summer).`)),
+  );
+}
+
+window.addEventListener("hashchange", route);
+route();
+
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("./sw.js").catch(() => {});
+}
+// Ask the phone to keep this app's data (the saved key and recaps) instead of clearing it.
+navigator.storage?.persist?.().catch(() => {});
