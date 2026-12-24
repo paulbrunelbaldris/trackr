@@ -2,7 +2,15 @@
 
 // el("p", {class: "x"}, "text", childNode, null) -> <p class="x">text…</p>. Strings become text nodes.
 export function el(tag, attrs = {}, ...children) {
-  const node = document.createElement(tag);
+  return fill(document.createElement(tag), attrs, children);
+}
+
+// The same for SVG drawings: svg("circle", {cx: 0, cy: 0, r: 4}).
+export function svg(tag, attrs = {}, ...children) {
+  return fill(document.createElementNS("http://www.w3.org/2000/svg", tag), attrs, children);
+}
+
+function fill(node, attrs, children) {
   for (const [key, value] of Object.entries(attrs)) {
     if (value !== null && value !== undefined && value !== false) node.setAttribute(key, value);
   }

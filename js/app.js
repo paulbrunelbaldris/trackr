@@ -1,15 +1,19 @@
-// App shell: tabs, routing (#/today, #/archive, #/day/<date>, #/settings), settings, errors.
+// App shell: tabs, routing (#/today, #/habits…, #/archive, #/day/<date>, #/settings), settings, errors.
 // Each feature renders into <main id="view">; new features add a route and a tab.
 // Routes with needsData read the private repo and ask for the access key first.
 import { CONFIG } from "./config.js";
 import { DataError, clearToken, getToken, needsToken, setToken } from "./data.js";
 import { el } from "./ui.js";
 import { loadIndex, renderArchive, renderArchivedDay, renderToday } from "../features/newsletter/view.js";
+import { renderHabit, renderHabits } from "../features/habits/view.js";
 
 const view = document.getElementById("view");
 
 const routes = [
   { pattern: /^#\/today$/, tab: "today", needsData: true, render: (root) => renderToday(root) },
+  { pattern: /^#\/habits$/, tab: "habits", render: (root) => renderHabits(root) },
+  { pattern: /^#\/habits\/([a-z-]+)$/, tab: "habits", render: (root, m) => renderHabits(root, m[1]) },
+  { pattern: /^#\/habits\/([a-z-]+)\/([a-z-]+)$/, tab: "habits", render: (root, m) => renderHabit(root, m[1], m[2]) },
   { pattern: /^#\/archive$/, tab: "archive", needsData: true, render: (root) => renderArchive(root) },
   { pattern: /^#\/day\/(\d{4}-\d{2}-\d{2})$/, tab: "archive", needsData: true, render: (root, m) => renderArchivedDay(root, m[1]) },
   { pattern: /^#\/settings$/, tab: "settings", render: (root) => renderSettings(root) },

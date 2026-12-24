@@ -31,6 +31,12 @@
   --gloss-bg: #E2EEE9;
   --tabbar: rgba(242, 245, 248, 0.88);
 
+  /* Habit areas: one quiet colour each */
+  --sport: #C4553B;
+  --wellbeing: #2B6A58;
+  --reading: #2F5F9E;
+  --music: #7B4FA2;
+
   --sans: "Atkinson Hyperlegible", system-ui, -apple-system, sans-serif;
   --serif: "Literata", Georgia, serif;
 
@@ -54,6 +60,10 @@
     --gloss-ink: #8FD1BC;
     --gloss-bg: #1A332C;
     --tabbar: rgba(16, 23, 32, 0.88);
+    --sport: #F08B70;
+    --wellbeing: #8FD1BC;
+    --reading: #8EB5EC;
+    --music: #C4A3E8;
   }
 }
 
@@ -275,6 +285,155 @@ body {
   text-decoration: underline;
   text-underline-offset: 0.2em;
   cursor: pointer;
+}
+
+/* Habits: the neuron network */
+[data-area="sport"] { --area: var(--sport); }
+[data-area="wellbeing"] { --area: var(--wellbeing); }
+[data-area="reading"] { --area: var(--reading); }
+[data-area="music"] { --area: var(--music); }
+
+.neural-stage {
+  position: relative;
+  /* Fill the screen between the header and the tab bar, edge to edge. */
+  height: calc(100svh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--tabbar-height) - 10.25rem);
+  min-height: 20rem;
+  margin: 0.75rem calc(-1 * var(--gutter)) -2rem;
+  /* The network fades out at its edges instead of being cut. */
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 1.25rem, #000 calc(100% - 2.5rem), transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 1.25rem, #000 calc(100% - 2.5rem), transparent);
+}
+.neural {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none;
+  user-select: none;
+  --u: 1; /* world units per screen pixel, set by the camera */
+}
+.neural-back {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  left: var(--gutter);
+  min-height: 2.75rem;
+  padding: 0 0.9rem 0 0.7rem;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: var(--tabbar);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 220ms ease;
+}
+.neural-back::before { content: "‹ "; }
+.neural-stage.is-zoomed .neural-back { opacity: 1; pointer-events: auto; }
+
+/* Shared by every neuron. Transitions use the camera's timing. */
+.neural .hub, .neural .core, .neural .axon, .neural .pulses, .neural .field {
+  transition: opacity 420ms ease;
+}
+.n-hit { fill: transparent; }
+.n-halo { fill: var(--area, var(--ink)); opacity: 0.13; }
+.n-label {
+  font-family: var(--sans);
+  font-size: calc(var(--u) * 15px);
+  fill: var(--ink);
+  text-anchor: middle;
+  stroke: var(--paper);
+  stroke-width: calc(var(--u) * 4px);
+  stroke-linejoin: round;
+  paint-order: stroke;
+  pointer-events: none;
+}
+.n-label--hub { font-size: calc(var(--u) * 16px); font-weight: 700; }
+.n-label--core { font-size: calc(var(--u) * 13px); fill: var(--ink-soft); }
+
+.field circle { fill: var(--ink-soft); opacity: 0.22; }
+.field path { fill: none; stroke: var(--ink-soft); stroke-width: calc(var(--u) * 1px); opacity: 0.16; }
+
+.core .n-body { fill: var(--ink); }
+.core .n-halo { fill: var(--ink); opacity: 0.08; }
+
+.axon {
+  fill: none;
+  stroke: var(--area);
+  stroke-width: calc(var(--u) * 2px);
+  stroke-linecap: round;
+  opacity: 0.45;
+}
+.pulse { fill: var(--area); }
+
+.hub { cursor: pointer; outline: none; }
+.hub .n-body { fill: var(--area); transition: transform 200ms ease; transform-box: fill-box; transform-origin: center; }
+.hub .n-icon {
+  fill: none;
+  stroke: var(--paper);
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+.hub:active .n-body { transform: scale(0.94); }
+.hub:focus-visible .n-halo { opacity: 0.35; }
+
+/* Habits, folded against their area until it is opened. */
+.sub {
+  transform: translate(var(--fold-x), var(--fold-y)) scale(0.3);
+  transform-box: fill-box;
+  transform-origin: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 520ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 320ms ease;
+}
+.sub.is-open {
+  transform: none;
+  opacity: 1;
+  pointer-events: auto;
+  transition-delay: 160ms;
+}
+.sub-link { outline: none; }
+.sub .n-ring { fill: var(--paper); stroke: var(--area); stroke-width: 3; }
+.sub .n-dot { fill: var(--area); opacity: 0.85; }
+.sub-link:active .n-ring { fill: var(--wash); }
+.sub-link:focus-visible .n-halo { opacity: 0.35; }
+
+.dendrite {
+  fill: none;
+  stroke: var(--area);
+  stroke-width: calc(var(--u) * 2px);
+  stroke-linecap: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1; /* not drawn yet */
+  opacity: 0.55;
+  transition: stroke-dashoffset 480ms ease;
+}
+.dendrite.is-focus { stroke-dashoffset: 0; transition-delay: 120ms; }
+
+/* Zoomed in: everything except the opened area steps back. */
+.neural.has-focus .hub:not(.is-focus),
+.neural.has-focus .core,
+.neural.has-focus .axon:not(.is-focus),
+.neural.has-focus .pulses,
+.neural.has-focus .field { opacity: 0.2; }
+.neural.has-focus .axon.is-focus { opacity: 0.3; }
+
+/* A habit's own screen: the title carries its area's colour as a small neuron. */
+.habit-title { display: flex; align-items: center; gap: 0.6rem; }
+.habit-title::before {
+  content: "";
+  flex: none;
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 50%;
+  background: var(--area);
+  box-shadow: 0 0 0 0.3rem color-mix(in srgb, var(--area) 15%, transparent);
 }
 
 /* Tab bar */
