@@ -1,6 +1,6 @@
 // Service worker: the app shell works offline, and recaps already read stay readable offline.
 // Bump VERSION whenever app files change, so phones pick up the new version.
-const VERSION = "trackr-v2";
+const VERSION = "trackr-v3";
 const SHELL_CACHE = `${VERSION}-shell`;
 const DATA_CACHE = "trackr-data"; // kept across versions: saved recaps
 
@@ -23,8 +23,11 @@ const SHELL = [
 ];
 
 self.addEventListener("install", (event) => {
+  // cache: "reload" skips the browser's HTTP cache (GitHub Pages lets it keep files for
+  // 10 minutes), so a new version never saves old copies of the app files.
+  const fresh = SHELL.map((path) => new Request(path, { cache: "reload" }));
   event.waitUntil(
-    caches.open(SHELL_CACHE).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting()),
+    caches.open(SHELL_CACHE).then((cache) => cache.addAll(fresh)).then(() => self.skipWaiting()),
   );
 });
 

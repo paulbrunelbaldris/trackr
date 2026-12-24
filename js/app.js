@@ -116,9 +116,15 @@ async function renderSettings(root) {
   const updateStatus = el("p", { class: "field-status", role: "status" });
   update.addEventListener("click", async () => {
     updateStatus.textContent = "Checking…";
-    const registration = await navigator.serviceWorker?.getRegistration();
-    await registration?.update();
-    updateStatus.textContent = "Up to date. New recaps load each time you open Today.";
+    try {
+      const registration = await navigator.serviceWorker?.getRegistration();
+      await registration?.update();
+      updateStatus.textContent = registration?.installing || registration?.waiting
+        ? "New version found. The app will restart in a moment."
+        : "You have the latest version. New recaps load each time you open Today.";
+    } catch {
+      updateStatus.textContent = "Couldn't check. Try again when you're online.";
+    }
   });
 
   root.replaceChildren(
@@ -140,6 +146,15 @@ window.addEventListener("hashchange", route);
 route();
 
 if ("serviceWorker" in navigator) {
+  // When a new version takes over, reload once so the new app files are shown right away
+  // (not on the very first install, when there was no version before).
+  const hadVersion = Boolean(navigator.serviceWorker.controller);
+  let reloading = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (!hadVersion || reloading) return;
+    reloading = true;
+    location.reload();
+  });
   navigator.serviceWorker.register("./sw.js").catch(() => {});
 }
 // Ask the phone to keep this app's data (the saved key and recaps) instead of clearing it.
