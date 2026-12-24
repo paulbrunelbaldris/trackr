@@ -1,16 +1,19 @@
-// App shell: tabs, routing (#/today, #/archive, #/day/<date>, #/settings), settings, errors.
+// App shell: tabs, routing (#/today, #/archive, #/day/<date>, #/focus, #/settings), settings, errors.
 // Each feature renders into <main id="view">; new features add a route and a tab.
+// Routes with needsData read the private repo and ask for the access key first.
 import { CONFIG } from "./config.js";
 import { DataError, clearToken, getToken, needsToken, setToken } from "./data.js";
 import { el } from "./ui.js";
 import { loadIndex, renderArchive, renderArchivedDay, renderToday } from "../features/newsletter/view.js";
+import { renderFocus } from "../features/focus/view.js";
 
 const view = document.getElementById("view");
 
 const routes = [
-  { pattern: /^#\/today$/, tab: "today", render: (root) => renderToday(root) },
-  { pattern: /^#\/archive$/, tab: "archive", render: (root) => renderArchive(root) },
-  { pattern: /^#\/day\/(\d{4}-\d{2}-\d{2})$/, tab: "archive", render: (root, m) => renderArchivedDay(root, m[1]) },
+  { pattern: /^#\/today$/, tab: "today", needsData: true, render: (root) => renderToday(root) },
+  { pattern: /^#\/archive$/, tab: "archive", needsData: true, render: (root) => renderArchive(root) },
+  { pattern: /^#\/day\/(\d{4}-\d{2}-\d{2})$/, tab: "archive", needsData: true, render: (root, m) => renderArchivedDay(root, m[1]) },
+  { pattern: /^#\/focus$/, tab: "focus", render: (root) => renderFocus(root) },
   { pattern: /^#\/settings$/, tab: "settings", render: (root) => renderSettings(root) },
 ];
 
@@ -21,7 +24,7 @@ async function route() {
   setActiveTab(match.r.tab);
   view.setAttribute("aria-busy", "true");
   try {
-    if (match.r.tab !== "settings" && needsToken()) {
+    if (match.r.needsData && needsToken()) {
       renderConnect(view);
     } else {
       await match.r.render(view, match.m);

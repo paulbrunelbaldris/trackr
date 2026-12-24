@@ -4,7 +4,7 @@ const isLocal = ["localhost", "127.0.0.1"].includes(location.hostname);
 const forcedMode = new URLSearchParams(location.search).get("data"); // testing: ?data=github
 
 export const CONFIG = {
-  version: "0.1.0",
+  version: "0.2.0",
   owner: "paulbrunelbaldris", // GitHub account that owns the private repo
   repo: "app-trackr",
   branch: "main",

@@ -1,6 +1,6 @@
 // Service worker: the app shell works offline, and recaps already read stay readable offline.
 // Bump VERSION whenever app files change, so phones pick up the new version.
-const VERSION = "trackr-v1";
+const VERSION = "trackr-v2";
 const SHELL_CACHE = `${VERSION}-shell`;
 const DATA_CACHE = "trackr-data"; // kept across versions: saved recaps
 
@@ -14,6 +14,7 @@ const SHELL = [
   "./js/data.js",
   "./js/ui.js",
   "./features/newsletter/view.js",
+  "./features/focus/view.js",
   "./fonts/atkinson-400.woff2",
   "./fonts/atkinson-700.woff2",
   "./fonts/literata-var.woff2",
@@ -41,6 +42,9 @@ self.addEventListener("fetch", (event) => {
   const { request } = event;
   if (request.method !== "GET") return;
   const url = new URL(request.url);
+
+  // Focus filters (*.user.js): never cached, so installs and updates get the latest one.
+  if (url.pathname.includes("/features/focus/scripts/")) return;
 
   // Recaps: always try the network first (fresh news), fall back to the saved copy offline.
   if (url.origin === "https://api.github.com" || url.pathname.includes("/data/")) {
