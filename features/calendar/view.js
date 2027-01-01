@@ -5,8 +5,10 @@
 // view = agenda | day | 3day | month.
 // The events are the ones added in the app (store.js, saved on this phone). Outlook events
 // will join them in allEvents() once the Outlook calendar is connected.
+// To-dos and goals with a day (from Tasks) appear only in the Agenda, never in the hour grid.
 import { el, formatDay, svg, todayISO } from "../../js/ui.js";
 import { fab, openSheet } from "../../js/sheet.js";
+import * as tasks from "../tasks/store.js";
 import * as store from "./store.js";
 
 const VIEWS = ["agenda", "day", "3day", "month"];
@@ -470,8 +472,44 @@ function monthGrid(key, selected, today, events, href) {
 
 // ---- Agenda: day after day, only what is planned ------------------------------------------
 
+// To-dos and goals from Tasks, by the day they are for (done ones too, struck through).
+function tasksByDay() {
+  const byDay = new Map();
+  const put = (item, kind) => {
+    if (!item.due) return;
+    if (!byDay.has(item.due)) byDay.set(item.due, []);
+    byDay.get(item.due).push({ item, kind });
+  };
+  tasks.getTodos().forEach((t) => put(t, "todo"));
+  tasks.getGoals().forEach((g) => put(g, "goal"));
+  return byDay;
+}
+
+// A to-do or goal in the agenda: the circle ticks it (and strikes it through) as in Tasks,
+// the text opens it in Tasks.
+function taskRow({ item, kind }) {
+  const row = el("div", { class: `task ag-task${item.done ? " is-done" : ""}` });
+  const check = el("button", {
+    class: "check", type: "button", "aria-pressed": item.done ? "true" : "false",
+    "aria-label": item.done ? `Mark “${item.text}” as not done` : `Mark “${item.text}” as done`,
+  }, svg("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" }, svg("path", { d: "M6.5 12.5l3.6 3.6 7.4-8" })));
+  check.addEventListener("click", () => {
+    if (kind === "goal") tasks.toggleGoal(item.id); else tasks.toggleTodo(item.id);
+    row.classList.toggle("is-done", item.done);
+    row.classList.toggle("is-ticking", item.done);
+    check.setAttribute("aria-pressed", item.done ? "true" : "false");
+    check.setAttribute("aria-label", item.done ? `Mark “${item.text}” as not done` : `Mark “${item.text}” as done`);
+  });
+  row.append(check, el("span", { "aria-hidden": "true" }),
+    el("a", { class: "ag-main", href: kind === "goal" ? `#/tasks/goals/${item.id}` : "#/tasks" },
+      el("span", { class: "ag-title" }, el("span", { class: "strike" }, item.text)),
+      el("span", { class: "ag-place" }, kind === "goal" ? "Goal" : "To-do")));
+  return row;
+}
+
 function agendaList({ start, today, events, openEvent, onDay, headHeight }) {
   const tomorrow = addDays(today, 1);
+  const dayTasks = tasksByDay();
   const list = el("div", { class: "agenda" });
   const sentinel = el("div", { class: "agenda-more", "aria-hidden": "true" });
   let first = addDays(start, -30);
@@ -505,7 +543,8 @@ function agendaList({ start, today, events, openEvent, onDay, headHeight }) {
       frag.append(el("section", { class: `ag-day${last === today ? " is-today" : ""}`, "data-date": last },
         el("h2", { class: "ag-heading" }, dayHeading(last)),
         ...allDay.map((e) => eventRow(e)),
-        ...timed.map((t) => eventRow(t.e, t.from, t.to))));
+        ...timed.map((t) => eventRow(t.e, t.from, t.to)),
+        ...(dayTasks.get(last) || []).map(taskRow)));
     }
     list.insertBefore(frag, sentinel);
   };
