@@ -131,8 +131,7 @@ export function renderCalendar(root, mode, anchor, { keepScroll = false } = {}) 
       el("nav", { class: "segmented three", "aria-label": "Calendar views" },
         segment(`#/calendar/day/${focus}`, "Day", mode === "day"),
         segment(`#/calendar/week/${focus}`, "Week", mode === "week"),
-        segment(`#/calendar/month/${focus.slice(0, 7)}`, "Month", mode === "month")),
-      showsToday ? null : el("a", { class: "text-button cal-today", href: todayHref(mode, today) }, "Today")));
+        segment(`#/calendar/month/${focus.slice(0, 7)}`, "Month", mode === "month"))));
 
   if (mode === "month") {
     content = monthGrid(days, anchor, today, events);
@@ -320,10 +319,6 @@ function eventSheet(root, event, defaults, afterSave) {
 function arrow(href, label, d) {
   return el("a", { class: "cal-arrow", href, "aria-label": label },
     svg("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" }, svg("path", { d })));
-}
-
-function todayHref(mode, today) {
-  return mode === "month" ? `#/calendar/month/${today.slice(0, 7)}` : `#/calendar/${mode}/${today}`;
 }
 
 // "4 – 10 January", or "28 Dec – 3 Jan" when the week spans two months.

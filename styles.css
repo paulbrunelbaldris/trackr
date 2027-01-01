@@ -707,10 +707,9 @@ body {
 }
 .cal-arrow:active { background: var(--wash); }
 .cal-arrow svg { width: 1.4rem; height: 1.4rem; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-.cal-bar { display: flex; align-items: center; gap: 0.75rem; margin-top: 0.6rem; }
-.cal-bar .segmented { flex: 1; margin-top: 0; }
+.cal-bar { margin-top: 0.6rem; }
+.cal-bar .segmented { margin-top: 0; max-width: none; }
 .segmented.three { grid-template-columns: repeat(3, 1fr); }
-.cal-today { display: inline-flex; align-items: center; flex: none; }
 
 /* Day and week: the hour grid */
 .cal-grid, .cal-allday, .cal-weekdays { --hours-w: 3rem; }
