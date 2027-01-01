@@ -8,7 +8,7 @@ import { exportBackup, readBackup, restoreBackup } from "./backup.js";
 import { loadIndex, renderArchivedDay, renderToday } from "../features/newsletter/view.js";
 import { renderHabit, renderHabits } from "../features/habits/view.js";
 import { renderGoal, renderTasks } from "../features/tasks/view.js";
-import { isValidDate, renderCalendar } from "../features/calendar/view.js";
+import { isValidDate, lastView, renderCalendar } from "../features/calendar/view.js";
 
 const view = document.getElementById("view");
 
@@ -22,9 +22,8 @@ const routes = [
   { pattern: /^#\/tasks$/, tab: "tasks", render: (root) => renderTasks(root, "todo") },
   { pattern: /^#\/tasks\/goals$/, tab: "tasks", render: (root) => renderTasks(root, "goals") },
   { pattern: /^#\/tasks\/goals\/([\w-]+)$/, tab: "tasks", render: (root, m) => renderGoal(root, m[1]) },
-  { pattern: /^#\/calendar$/, tab: "calendar", render: (root) => renderCalendar(root, "day", todayISO()) },
-  { pattern: /^#\/calendar\/(day|week)\/(\d{4}-\d{2}-\d{2})$/, tab: "calendar", render: (root, m) => calendarRoute(root, m[1], m[2]) },
-  { pattern: /^#\/calendar\/month\/(\d{4}-\d{2})$/, tab: "calendar", render: (root, m) => calendarRoute(root, "month", `${m[1]}-01`) },
+  { pattern: /^#\/calendar$/, tab: "calendar", render: (root) => renderCalendar(root, lastView(), todayISO()) },
+  { pattern: /^#\/calendar\/(agenda|day|3day|month)\/(\d{4}-\d{2}-\d{2})$/, tab: "calendar", render: (root, m) => calendarRoute(root, m[1], m[2]) },
   { pattern: /^#\/settings$/, tab: "settings", render: (root) => renderSettings(root) },
 ];
 

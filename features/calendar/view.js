@@ -1,14 +1,24 @@
-// Calendar: the day hour by hour first, then the week or the month.
-// Routes: #/calendar (today), #/calendar/day/<date>, #/calendar/week/<date>, #/calendar/month/<YYYY-MM>.
+// Calendar, laid out like a phone calendar app: the month and a view menu (Agenda, Day,
+// 3 days, Month) at the top; under them the week (M T W T F S S) with the chosen day, which
+// pulls down into a month picker that scrolls on through the months.
+// Routes: #/calendar (the last view used, on today) and #/calendar/<view>/<date>,
+// view = agenda | day | 3day | month.
 // The events are the ones added in the app (store.js, saved on this phone). Outlook events
 // will join them in allEvents() once the Outlook calendar is connected.
 import { el, formatDay, svg, todayISO } from "../../js/ui.js";
-import { fab, openSheet, segment } from "../../js/sheet.js";
+import { fab, openSheet } from "../../js/sheet.js";
 import * as store from "./store.js";
 
-const HOUR_PX = { day: 56, week: 44 }; // height of one hour in the grid
-const MIN_BLOCK = 22;                  // minutes: shortest block drawn, so short events stay readable
-const FIRST_HOUR = 7;                  // days other than today open at 7:00
+const VIEWS = ["agenda", "day", "3day", "month"];
+const VIEW_KEY = "trackr.calendar.view";
+const HOUR_PX = { day: 56, "3day": 48 }; // height of one hour in the grid
+const MIN_BLOCK = 22;                     // minutes: shortest block drawn, so short events stay readable
+const FIRST_HOUR = 7;                     // days other than today open at 7:00
+
+export const lastView = () => {
+  const v = localStorage.getItem(VIEW_KEY);
+  return VIEWS.includes(v) ? v : "day";
+};
 
 // ---- Dates (YYYY-MM-DD strings, read as local dates on the phone) -------------------------
 
@@ -22,9 +32,24 @@ const minutesOf = (t) => { const [h, m] = t.split(":").map(Number); return h * 6
 const clock = (min) => `${pad(Math.floor(min / 60))}:${pad(min % 60)}`;
 const timeOf = (d) => clock(d.getHours() * 60 + d.getMinutes());
 const nowMinutes = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
-const monthName = (s, style = "long") => parse(s).toLocaleDateString("en-GB", { month: style });
+const dateLabel = (s, options) => parse(s).toLocaleDateString("en-GB", options);
+const LETTERS = ["M", "T", "W", "T", "F", "S", "S"];
 
 export const isValidDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s) && iso(parse(s)) === s;
+
+// "January", or "January 2028" outside the current year.
+function monthTitle(day, today) {
+  const month = dateLabel(day, { month: "long" });
+  return day.slice(0, 4) === today.slice(0, 4) ? month : `${month} ${day.slice(0, 4)}`;
+}
+
+// "1 h 30", "45 min"
+function duration(minutes) {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  if (!h) return `${m} min`;
+  return m ? `${h} h ${m}` : `${h} h`;
+}
 
 // ---- Events, in one shape for every source -----------------------------------------------
 // {id, source, title, location, allDay, start: Date, end: Date}; an all-day event runs from
@@ -55,14 +80,24 @@ function eventsOn(events, day) {
       e,
       from: e.start > dayStart ? e.start.getHours() * 60 + e.start.getMinutes() : 0,
       to: e.end < dayEnd ? e.end.getHours() * 60 + e.end.getMinutes() : 24 * 60,
-    })),
+    })).sort((a, b) => a.from - b.from || b.to - a.to),
   };
+}
+
+// The days that have at least one event, for the dots in the month picker.
+function busyDays(events) {
+  const days = new Set();
+  for (const e of events) {
+    let d = iso(e.start);
+    const last = iso(new Date(e.end.getTime() - 1));
+    for (let i = 0; d <= last && i < 62; i++, d = addDays(d, 1)) days.add(d);
+  }
+  return days;
 }
 
 // Events that overlap sit side by side: each gets a column (col) out of the columns its group
 // of overlapping events needs (cols).
 function layout(items) {
-  items.sort((a, b) => a.from - b.from || b.to - a.to);
   let group = [];
   let columns = []; // the minute where each column is free again
   let groupEnd = -1;
@@ -82,108 +117,295 @@ function layout(items) {
 
 // ---- Screen -------------------------------------------------------------------------------
 
-// mode: "day" | "week" | "month"; anchor: the date shown (for a month, any day in it).
-export function renderCalendar(root, mode, anchor, { keepScroll = false } = {}) {
+export function renderCalendar(root, view, date, { keepScroll = false } = {}) {
+  localStorage.setItem(VIEW_KEY, view); // the tab reopens this view
   const today = todayISO();
   const events = allEvents();
-  const redraw = () => renderCalendar(root, mode, anchor, { keepScroll: true });
+  const href = (v, d) => `#/calendar/${v}/${d}`;
+  let current = date; // the day in view (moves while the agenda scrolls)
 
-  let days; let title; let prev; let next; let content;
-  if (mode === "day") {
-    days = [anchor];
-    title = formatDay(anchor, { weekday: true }) + yearIfOther(anchor, today);
-    prev = `#/calendar/day/${addDays(anchor, -1)}`;
-    next = `#/calendar/day/${addDays(anchor, 1)}`;
-  } else if (mode === "week") {
-    const monday = mondayOf(anchor);
-    days = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
-    title = weekTitle(days[0], days[6]) + yearIfOther(days[6], today);
-    prev = `#/calendar/week/${addDays(anchor, -7)}`;
-    next = `#/calendar/week/${addDays(anchor, 7)}`;
-  } else {
-    const key = anchor.slice(0, 7);
-    days = monthDays(key);
-    title = `${monthName(anchor)} ${anchor.slice(0, 4)}`;
-    prev = `#/calendar/month/${addMonths(key, -1)}`;
-    next = `#/calendar/month/${addMonths(key, 1)}`;
-  }
-  const showsToday = mode === "month" ? today.slice(0, 7) === anchor.slice(0, 7) : days.includes(today);
-
-  // The date the other views open on: the one shown, or today when it is in view.
-  const focus = mode === "day" ? anchor : showsToday ? today : mode === "week" ? days[0] : `${anchor.slice(0, 7)}-01`;
-
+  const redraw = () => renderCalendar(root, view, date, { keepScroll: true });
   const openEvent = (e) => {
     if (e.source !== "mine") return;
     eventSheet(root, store.findEvent(e.id), null, afterSave);
   };
-  // After adding or editing: stay if the event is in view, else go to its day.
-  const afterSave = (date) => {
-    const inView = mode === "month" ? date.slice(0, 7) === anchor.slice(0, 7) : days.includes(date);
-    if (inView) redraw(); else location.hash = `#/calendar/day/${date}`;
-  };
-  const addAt = (date, startMin) => eventSheet(root, null, newDefaults(date, startMin), afterSave);
+  const addAt = (day, startMin) => eventSheet(root, null, newDefaults(day, startMin), afterSave);
 
+  const title = el("h1", { class: "page-title cal-title" }, monthTitle(date, today));
   const head = el("header", { class: "cal-head" },
-    el("div", { class: "cal-top" },
-      el("h1", { class: "page-title cal-title" }, title),
-      el("div", { class: "cal-arrows" }, arrow(prev, "Previous", "M14.5 6l-6 6 6 6"), arrow(next, "Next", "M9.5 6l6 6-6 6"))),
-    el("div", { class: "cal-bar" },
-      el("nav", { class: "segmented three", "aria-label": "Calendar views" },
-        segment(`#/calendar/day/${focus}`, "Day", mode === "day"),
-        segment(`#/calendar/week/${focus}`, "Week", mode === "week"),
-        segment(`#/calendar/month/${focus.slice(0, 7)}`, "Month", mode === "month"))));
+    el("div", { class: "cal-top" }, title, viewMenuButton(root, view, () => current)));
 
-  if (mode === "month") {
-    content = monthGrid(days, anchor, today, events);
-  } else {
-    if (mode === "week") head.append(weekDayRow(days, today));
-    const allDayRow = allDayStrip(days, events, mode, openEvent);
-    if (allDayRow) head.append(allDayRow);
-    content = timeGrid(days, mode, today, events, openEvent, addAt);
+  let picker = null;
+  if (view !== "month") {
+    picker = weekPicker({ date, view, today, events, href, title });
+    head.append(picker.node);
   }
-  onSwipe(content, prev, next);
 
-  const add = fab("Add an event", () => addAt(focus, null));
+  let content;
+  let shown; // the days on screen, to decide whether a saved event stays in view
+  let prev; let next;
+  if (view === "day" || view === "3day") {
+    const n = view === "day" ? 1 : 3;
+    shown = Array.from({ length: n }, (_, i) => addDays(date, i));
+    head.append(columnHeads(shown, today));
+    const allDayRow = allDayStrip(shown, events, openEvent);
+    if (allDayRow) head.append(allDayRow);
+    content = timeGrid(shown, view, today, events, openEvent, addAt);
+    prev = href(view, addDays(date, -n));
+    next = href(view, addDays(date, n));
+  } else if (view === "month") {
+    const key = date.slice(0, 7);
+    head.append(letterRow("cal-letters month"));
+    content = monthGrid(key, date, today, events, href);
+    shown = (day) => day.slice(0, 7) === key;
+    const monthStart = (k) => (k === today.slice(0, 7) ? today : `${k}-01`);
+    prev = href(view, monthStart(addMonths(key, -1)));
+    next = href(view, monthStart(addMonths(key, 1)));
+  } else {
+    const agenda = agendaList({
+      start: date, today, events, openEvent,
+      onDay: (day) => {
+        current = day;
+        picker.setDate(day);
+        history.replaceState(null, "", href("agenda", day));
+      },
+      headHeight: () => head.offsetHeight,
+    });
+    content = agenda.node;
+    shown = agenda.covers;
+  }
+  if (prev) onSwipe(content, prev, next);
+
+  // After adding or editing: stay if the event is in view, else go to its day.
+  function afterSave(day) {
+    const inView = typeof shown === "function" ? shown(day) : shown.includes(day);
+    if (inView) redraw(); else location.hash = href(view, day);
+  }
+
+  const add = fab("Add an event", () => addAt(current, null));
   const scrollY = window.scrollY;
   root.replaceChildren(head, content, add);
 
-  // After the app shell's own scroll to the top: open the hours at now (today) or 7:00.
+  // After the app shell's own scroll to the top: open the hours at now (today) or 7:00,
+  // or the agenda at the chosen day.
   requestAnimationFrame(() => {
     if (keepScroll) { window.scrollTo(0, scrollY); return; }
-    if (mode === "month") return;
-    const minutes = showsToday ? Math.max(0, nowMinutes() - 60) : FIRST_HOUR * 60;
-    const gridTop = content.getBoundingClientRect().top + window.scrollY;
-    window.scrollTo(0, Math.max(0, gridTop + (minutes * HOUR_PX[mode]) / 60 - head.offsetHeight - 8));
+    const top = (node) => node.getBoundingClientRect().top + window.scrollY - head.offsetHeight;
+    if (view === "day" || view === "3day") {
+      const minutes = shown.includes(today) ? Math.max(0, nowMinutes() - 60) : FIRST_HOUR * 60;
+      window.scrollTo(0, Math.max(0, top(content) + (minutes * HOUR_PX[view]) / 60 - 8));
+    } else if (view === "agenda") {
+      const section = content.querySelector(`[data-date="${date}"]`);
+      if (section) window.scrollTo(0, Math.max(0, top(section)));
+    }
   });
 }
 
-// ---- Day and week: the hour grid ----------------------------------------------------------
+// ---- The view menu ------------------------------------------------------------------------
 
-function timeGrid(days, mode, today, events, openEvent, addAt) {
-  const hourPx = HOUR_PX[mode];
+const VIEW_LABEL = { agenda: "Agenda", day: "Day", "3day": "3 days", month: "Month" };
+
+function viewIcon(view) {
+  const frame = svg("rect", { x: "4", y: "4", width: "16", height: "16", rx: "3.5" });
+  const inner = {
+    agenda: [svg("path", { d: "M8 9h8M8 12h8M8 15h8" })],
+    day: [svg("path", { d: "M8 8h8" }), svg("rect", { x: "8", y: "11", width: "8", height: "5", rx: "1" })],
+    "3day": [svg("path", { d: "M9 8v8M12 8v8M15 8v8" })],
+    month: [9, 12, 15].flatMap((x) => [10, 14].map((y) => svg("circle", { cx: String(x), cy: String(y), r: "0.9", class: "fill" }))),
+  }[view];
+  return svg("svg", { class: "view-icon", viewBox: "0 0 24 24", "aria-hidden": "true" }, frame, ...inner);
+}
+
+function viewMenuButton(root, view, currentDay) {
+  const button = el("button", {
+    class: "cal-viewbtn", type: "button", "aria-haspopup": "menu", "aria-expanded": "false",
+    "aria-label": `View: ${VIEW_LABEL[view]}. Change view`,
+  }, viewIcon(view));
+  button.addEventListener("click", () => {
+    const backdrop = el("div", { class: "cal-menu-backdrop" });
+    const menu = el("div", { class: "cal-menu", role: "menu", "aria-label": "Calendar view" },
+      ...VIEWS.map((v) => el("a", {
+        class: "cal-menu-item", role: "menuitemradio", "aria-checked": v === view ? "true" : "false",
+        href: `#/calendar/${v}/${currentDay()}`,
+      },
+      svg("svg", { class: "menu-check", viewBox: "0 0 24 24", "aria-hidden": "true" }, svg("path", { d: "M6 12.5l4 4 8-9" })),
+      viewIcon(v),
+      el("span", {}, VIEW_LABEL[v]))));
+    const close = () => { menu.remove(); backdrop.remove(); button.setAttribute("aria-expanded", "false"); };
+    backdrop.addEventListener("click", close);
+    menu.addEventListener("click", close);
+    button.setAttribute("aria-expanded", "true");
+    root.append(backdrop, menu);
+  });
+  return button;
+}
+
+// ---- The week, and the month picker it pulls down into ------------------------------------
+
+function letterRow(className) {
+  return el("div", { class: className, "aria-hidden": "true" }, ...LETTERS.map((l) => el("span", {}, l)));
+}
+
+function weekPicker({ date, view, today, events, href, title }) {
+  let selected = date;
+  const span = view === "3day" ? 3 : 1;
+  const strip = el("div", { class: "cal-strip" });
+  const panel = el("div", { class: "cal-panel", hidden: "" });
+  const handle = el("button", {
+    class: "cal-handle", type: "button", "aria-label": "Show the whole month", "aria-expanded": "false",
+  }, el("span"));
+  const node = el("div", { class: "cal-picker" }, letterRow("cal-letters"), strip, panel, handle);
+
+  const dayLink = (day, extra = "") => {
+    const classes = [extra,
+      day === selected && "is-selected",
+      day === today && "is-today",
+      span > 1 && day > selected && day < addDays(selected, span) && "in-range"].filter(Boolean);
+    return el("a", {
+      class: classes.join(" "), href: href(view, day), "aria-label": formatDay(day, { weekday: true }),
+      "aria-current": day === selected ? "date" : null,
+    }, el("span", { class: "num" }, String(parse(day).getDate())));
+  };
+
+  function drawStrip() {
+    const monday = mondayOf(selected);
+    strip.replaceChildren(...Array.from({ length: 7 }, (_, i) => dayLink(addDays(monday, i), "cal-sday")));
+  }
+  drawStrip();
+
+  // The month picker: weeks one after another from a year back to two years ahead. The title
+  // follows the month in view, and the other months' days are dimmed.
+  let built = false;
+  let shownMonth = null;
+  let ticking = false;
+  function buildPanel() {
+    const busy = busyDays(events);
+    const key = selected.slice(0, 7);
+    const first = mondayOf(`${addMonths(key, -12)}-01`);
+    const end = `${addMonths(key, 25)}-01`;
+    const weeks = [];
+    for (let monday = first; monday < end; monday = addDays(monday, 7)) {
+      weeks.push(el("div", { class: "cal-pweek" }, ...Array.from({ length: 7 }, (_, i) => {
+        const day = addDays(monday, i);
+        const link = dayLink(day, "cal-pday");
+        link.dataset.month = day.slice(0, 7);
+        link.dataset.date = day;
+        if (busy.has(day)) link.append(el("span", { class: "dot", "aria-hidden": "true" }));
+        return link;
+      })));
+    }
+    panel.replaceChildren(...weeks);
+    panel.addEventListener("scroll", () => {
+      if (ticking) return;
+      ticking = true;
+      requestAnimationFrame(() => { ticking = false; followMonth(); });
+    }, { passive: true });
+    built = true;
+  }
+  // The month of the week a third of the way down the picker.
+  function followMonth() {
+    const row = panel.querySelector(".cal-pweek");
+    if (!row) return;
+    const index = Math.floor((panel.scrollTop + panel.clientHeight / 3) / row.offsetHeight);
+    const week = panel.children[Math.min(index, panel.children.length - 1)];
+    setMonth(week.children[3].dataset.month); // its Thursday
+  }
+  function setMonth(key) {
+    if (key === shownMonth) return;
+    shownMonth = key;
+    title.textContent = monthTitle(`${key}-01`, today);
+    for (const link of panel.querySelectorAll(".cal-pday")) link.classList.toggle("is-other", link.dataset.month !== key);
+  }
+
+  function open() {
+    if (!built) buildPanel();
+    strip.hidden = true;
+    panel.hidden = false;
+    handle.setAttribute("aria-expanded", "true");
+    handle.setAttribute("aria-label", "Hide the month");
+    const key = selected.slice(0, 7);
+    const firstOfMonth = panel.querySelector(`[data-date="${key}-01"]`);
+    panel.scrollTop = firstOfMonth ? firstOfMonth.parentElement.offsetTop - panel.offsetTop : 0;
+    shownMonth = null;
+    setMonth(key);
+  }
+  function close() {
+    panel.hidden = true;
+    strip.hidden = false;
+    handle.setAttribute("aria-expanded", "false");
+    handle.setAttribute("aria-label", "Show the whole month");
+    title.textContent = monthTitle(selected, today);
+  }
+  const isOpen = () => !panel.hidden;
+  handle.addEventListener("click", () => (isOpen() ? close() : open()));
+
+  // On the week: swipe sideways for the previous / next week, pull down for the month.
+  // On the open picker's handle: push up to close it.
+  let x0 = null;
+  let y0 = 0;
+  node.addEventListener("touchstart", (event) => {
+    if (panel.contains(event.target)) { x0 = null; return; }
+    x0 = event.touches[0].clientX;
+    y0 = event.touches[0].clientY;
+  }, { passive: true });
+  node.addEventListener("touchend", (event) => {
+    if (x0 === null) return;
+    const dx = event.changedTouches[0].clientX - x0;
+    const dy = event.changedTouches[0].clientY - y0;
+    x0 = null;
+    if (Math.abs(dy) > 40 && Math.abs(dy) > Math.abs(dx)) {
+      if (dy > 0 && !isOpen()) open();
+      else if (dy < 0 && isOpen()) close();
+    } else if (!isOpen() && Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(dy)) {
+      location.hash = href(view, addDays(selected, dx < 0 ? 7 : -7));
+    }
+  }, { passive: true });
+
+  return {
+    node,
+    // The agenda moves the chosen day as it scrolls.
+    setDate(day) {
+      if (day === selected) return;
+      selected = day;
+      drawStrip();
+      if (!isOpen()) title.textContent = monthTitle(day, today);
+    },
+  };
+}
+
+// ---- Day and 3 days: the hour grid --------------------------------------------------------
+
+function columnHeads(days, today) {
+  return el("div", { class: "cal-colheads", style: `--days:${days.length}` },
+    el("span"),
+    ...days.map((day) => el("span", { class: `cal-colhead${day === today ? " is-today" : ""}` },
+      el("b", {}, String(parse(day).getDate())), " ", dateLabel(day, { weekday: "short" }))));
+}
+
+function timeGrid(days, view, today, events, openEvent, addAt) {
+  const hourPx = HOUR_PX[view];
   const hours = el("div", { class: "cal-hours", "aria-hidden": "true" },
     ...Array.from({ length: 23 }, (_, i) =>
       el("span", { class: "cal-hour", style: `top:${(i + 1) * hourPx}px` }, clock((i + 1) * 60))));
 
   const columns = days.map((day) => {
     const col = el("div", { class: `cal-col${day === today ? " is-today" : ""}`, "data-date": day });
-    for (const it of layout(eventsOn(events, day).timed)) col.append(eventBlock(it, mode, hourPx, openEvent));
+    for (const it of layout(eventsOn(events, day).timed)) col.append(eventBlock(it, view, hourPx, openEvent));
     if (day === today) col.append(nowLine(hourPx));
     // Tapping an empty hour adds an event at that hour.
     col.addEventListener("click", (event) => {
       if (event.target !== col) return;
-      const hour = Math.min(23, Math.floor(event.offsetY / hourPx));
-      addAt(day, hour * 60);
+      addAt(day, Math.min(23, Math.floor(event.offsetY / hourPx)) * 60);
     });
     return col;
   });
 
   return el("div", {
-    class: `cal-grid cal-${mode}`, style: `--hour:${hourPx}px;--days:${days.length}`,
+    class: `cal-grid cal-${view}`, style: `--hour:${hourPx}px;--days:${days.length}`,
   }, hours, el("div", { class: "cal-cols" }, ...columns));
 }
 
-function eventBlock(it, mode, hourPx, openEvent) {
+function eventBlock(it, view, hourPx, openEvent) {
   const { e } = it;
   const length = Math.max(it.to - it.from, MIN_BLOCK);
   const time = `${timeOf(e.start)}–${timeOf(e.end)}`;
@@ -196,7 +418,7 @@ function eventBlock(it, mode, hourPx, openEvent) {
     "aria-label": `${e.title}, ${time}${e.location ? `, ${e.location}` : ""}`,
   },
   el("span", { class: "ev-title" }, e.title),
-  mode === "day" ? el("span", { class: "ev-meta" }, [time, e.location].filter(Boolean).join(" · ")) : null);
+  view === "day" || !short ? el("span", { class: "ev-meta" }, [time, view === "day" ? e.location : null].filter(Boolean).join(" · ")) : null);
   node.addEventListener("click", () => openEvent(e));
   return node;
 }
@@ -210,61 +432,112 @@ function nowLine(hourPx) {
   return line;
 }
 
-function allDayStrip(days, events, mode, openEvent) {
+function allDayStrip(days, events, openEvent) {
   const perDay = days.map((day) => eventsOn(events, day).allDay);
   if (!perDay.some((list) => list.length)) return null;
-  const chip = (e) => {
-    const b = el("button", { class: `cal-chip src-${e.source}`, type: "button", "aria-label": `${e.title}, all day` }, e.title);
-    b.addEventListener("click", () => openEvent(e));
-    return b;
-  };
-  return el("div", { class: `cal-allday cal-${mode}`, style: `--days:${days.length}` },
+  return el("div", { class: "cal-allday", style: `--days:${days.length}` },
     el("span", { class: "cal-allday-label" }, "all day"),
-    ...perDay.map((list) => el("div", { class: "cal-allday-cell" }, ...list.map(chip))));
-}
-
-function weekDayRow(days, today) {
-  return el("div", { class: "cal-weekdays cal-week" },
-    el("span"),
-    ...days.map((day) => el("a", {
-      class: `cal-wday${day === today ? " is-today" : ""}`, href: `#/calendar/day/${day}`,
-      "aria-label": formatDay(day, { weekday: true }),
-    },
-    el("span", { class: "wday-name" }, parse(day).toLocaleDateString("en-GB", { weekday: "narrow" })),
-    el("span", { class: "wday-num" }, String(parse(day).getDate())))));
+    ...perDay.map((list) => el("div", { class: "cal-allday-cell" }, ...list.map((e) => {
+      const chip = el("button", { class: `cal-chip src-${e.source}`, type: "button", "aria-label": `${e.title}, all day` }, e.title);
+      chip.addEventListener("click", () => openEvent(e));
+      return chip;
+    }))));
 }
 
 // ---- Month --------------------------------------------------------------------------------
 
-// Whole weeks (Monday to Sunday) covering the month.
-function monthDays(key) {
+function monthGrid(key, selected, today, events, href) {
   const first = `${key}-01`;
   const last = addDays(`${addMonths(key, 1)}-01`, -1);
   const days = [];
   for (let d = mondayOf(first); d <= last || days.length % 7; d = addDays(d, 1)) days.push(d);
-  return days;
-}
 
-function monthGrid(days, anchor, today, events) {
-  const key = anchor.slice(0, 7);
-  const names = days.slice(0, 7).map((d) => el("span", { class: "cal-mname" },
-    parse(d).toLocaleDateString("en-GB", { weekday: "narrow" })));
   const cells = days.map((day) => {
     const { allDay, timed } = eventsOn(events, day);
-    const list = [...allDay, ...timed.sort((a, b) => a.from - b.from).map((t) => t.e)];
-    const classes = ["cal-mday", day.slice(0, 7) !== key && "is-other", day === today && "is-today"].filter(Boolean);
+    const list = [...allDay, ...timed.map((t) => t.e)];
+    const classes = ["cal-mcell",
+      day.slice(0, 7) !== key && "is-other", day === today && "is-today", day === selected && "is-selected"].filter(Boolean);
     return el("a", {
-      class: classes.join(" "), href: `#/calendar/day/${day}`,
+      class: classes.join(" "), href: href("day", day),
       "aria-label": `${formatDay(day, { weekday: true })}${list.length ? `, ${list.length} event${list.length > 1 ? "s" : ""}` : ""}`,
     },
-    el("span", { class: "mday-num" }, String(parse(day).getDate())),
-    list.length ? el("span", { class: "mday-dots", "aria-hidden": "true" },
-      ...list.slice(0, 3).map((e) => el("span", { class: `dot src-${e.source}` })),
-      list.length > 3 ? el("span", { class: "more" }, "+") : null) : null);
+    el("span", { class: "num" }, String(parse(day).getDate())),
+    ...list.slice(0, 3).map((e) => el("span", { class: `mc-event src-${e.source}`, "aria-hidden": "true" }, e.title)),
+    list.length > 3 ? el("span", { class: "mc-more", "aria-hidden": "true" }, `+${list.length - 3}`) : null);
   });
-  return el("div", { class: "cal-month" },
-    el("div", { class: "cal-mnames", "aria-hidden": "true" }, ...names),
-    el("div", { class: "cal-mgrid" }, ...cells));
+  return el("div", { class: "cal-month", style: `--weeks:${days.length / 7}` }, ...cells);
+}
+
+// ---- Agenda: day after day, only what is planned ------------------------------------------
+
+function agendaList({ start, today, events, openEvent, onDay, headHeight }) {
+  const tomorrow = addDays(today, 1);
+  const list = el("div", { class: "agenda" });
+  const sentinel = el("div", { class: "agenda-more", "aria-hidden": "true" });
+  let first = addDays(start, -30);
+  let last = addDays(first, -1);
+
+  const dayHeading = (day) => {
+    const name = dateLabel(day, { weekday: "short", day: "numeric", month: "short" }).replace(",", "");
+    const year = day.slice(0, 4) === today.slice(0, 4) ? "" : ` ${day.slice(0, 4)}`;
+    const prefix = day === today ? "Today · " : day === tomorrow ? "Tomorrow · " : "";
+    return `${prefix}${name}${year}`;
+  };
+
+  const eventRow = (e, from, to) => {
+    const row = el("button", { class: `ag-event src-${e.source}`, type: "button" },
+      el("span", { class: "ag-time" },
+        e.allDay ? el("b", {}, "All day") : el("b", {}, timeOf(e.start)),
+        e.allDay ? null : el("span", {}, duration(to - from))),
+      el("span", { class: "ag-bar", "aria-hidden": "true" }),
+      el("span", { class: "ag-main" },
+        el("span", { class: "ag-title" }, e.title),
+        e.location ? el("span", { class: "ag-place" }, e.location) : null));
+    row.addEventListener("click", () => openEvent(e));
+    return row;
+  };
+
+  const addRange = (n) => {
+    const frag = document.createDocumentFragment();
+    for (let i = 0; i < n; i++) {
+      last = addDays(last, 1);
+      const { allDay, timed } = eventsOn(events, last);
+      frag.append(el("section", { class: `ag-day${last === today ? " is-today" : ""}`, "data-date": last },
+        el("h2", { class: "ag-heading" }, dayHeading(last)),
+        ...allDay.map((e) => eventRow(e)),
+        ...timed.map((t) => eventRow(t.e, t.from, t.to))));
+    }
+    list.insertBefore(frag, sentinel);
+  };
+  list.append(sentinel);
+  addRange(30 + 120);
+
+  // More days as the end comes near.
+  const more = new IntersectionObserver((entries) => {
+    if (entries.some((x) => x.isIntersecting)) addRange(60);
+  }, { rootMargin: "600px" });
+  more.observe(sentinel);
+
+  // The week at the top follows the first day under the header.
+  let ticking = false;
+  let shownDay = start;
+  const follow = () => {
+    ticking = false;
+    if (!list.isConnected) { window.removeEventListener("scroll", onScroll); more.disconnect(); return; }
+    const line = headHeight() + 4;
+    for (const section of list.children) {
+      if (section.getBoundingClientRect().bottom > line) {
+        const day = section.dataset.date;
+        if (day && day !== shownDay) { shownDay = day; onDay(day); }
+        return;
+      }
+    }
+  };
+  const onScroll = () => { if (!ticking) { ticking = true; requestAnimationFrame(follow); } };
+  // Start following once the agenda has been scrolled to the chosen day.
+  setTimeout(() => window.addEventListener("scroll", onScroll, { passive: true }), 300);
+
+  return { node: list, covers: (day) => day >= first && day <= last };
 }
 
 // ---- Adding and editing -------------------------------------------------------------------
@@ -316,22 +589,7 @@ function eventSheet(root, event, defaults, afterSave) {
 
 // ---- Pieces -------------------------------------------------------------------------------
 
-function arrow(href, label, d) {
-  return el("a", { class: "cal-arrow", href, "aria-label": label },
-    svg("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" }, svg("path", { d })));
-}
-
-// "4 – 10 January", or "28 Dec – 3 Jan" when the week spans two months.
-function weekTitle(first, last) {
-  const a = parse(first);
-  const b = parse(last);
-  if (a.getMonth() === b.getMonth()) return `${a.getDate()} – ${b.getDate()} ${monthName(last)}`;
-  return `${a.getDate()} ${monthName(first, "short")} – ${b.getDate()} ${monthName(last, "short")}`;
-}
-
-const yearIfOther = (day, today) => (day.slice(0, 4) === today.slice(0, 4) ? "" : ` ${day.slice(0, 4)}`);
-
-// A sideways swipe moves to the previous or next day, week or month.
+// A sideways swipe moves to the previous or next days or month.
 function onSwipe(node, prev, next) {
   let x0 = null;
   let y0 = 0;
