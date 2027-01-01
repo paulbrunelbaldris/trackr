@@ -28,6 +28,8 @@ export function renderTasks(root, section = "todo") {
     clearTimeout(timer);
     const items = goals ? store.getGoals() : store.getTodos();
     const { open, done } = store.split(items);
+    // To-dos with a day come first, soonest first; the ones without a day follow.
+    if (!goals) open.sort((a, b) => (a.due || "9999").localeCompare(b.due || "9999"));
     lede.textContent = goals
       ? countLine(open.length, "in progress", done.length, "achieved")
       : countLine(open.length, "to do", done.length, "done");
@@ -71,8 +73,10 @@ export function renderTasks(root, section = "todo") {
     const node = el("li", { class: rowClass(todo, arriving) });
     const check = checkButton(todo);
     check.addEventListener("click", () => toggle(todo, node, store.toggleTodo));
+    const late = Boolean(todo.due && !todo.done && todo.due < todayISO());
     const text = el("button", { class: "task-body", type: "button", "aria-label": `Edit “${todo.text}”` },
-      el("span", { class: "task-text" }, el("span", { class: "strike" }, todo.text)));
+      el("span", { class: "task-text" }, el("span", { class: "strike" }, todo.text)),
+      todo.due ? el("span", { class: `task-meta${late ? " is-late" : ""}` }, dayLabel(todo.due)) : null);
     text.addEventListener("click", () => editTodoSheet(root, todo, draw));
     node.append(check, text);
     return node;
@@ -112,11 +116,14 @@ export function renderTasks(root, section = "todo") {
     } else {
       openSheet(root, {
         title: "New task",
-        fields: [{ name: "text", label: "Task", placeholder: "What do you need to do?", hideLabel: true }],
+        fields: [
+          { name: "text", label: "Task", placeholder: "What do you need to do?", hideLabel: true },
+          { name: "due", label: "Day (optional)", type: "date" },
+        ],
         submitLabel: "Add",
-        keepOpen: true,
-        onSubmit: ({ text }) => {
-          const todo = store.addTodo(text);
+        keepOpen: true, // the day stays filled in, to add several tasks for the same day
+        onSubmit: ({ text, due }) => {
+          const todo = store.addTodo(text, due);
           draw();
           return todo ? `Added “${todo.text}”. Add another or close.` : "";
         },
@@ -133,9 +140,12 @@ export function renderTasks(root, section = "todo") {
 function editTodoSheet(root, todo, redraw) {
   openSheet(root, {
     title: "Edit task",
-    fields: [{ name: "text", label: "Task", value: todo.text, hideLabel: true }],
+    fields: [
+      { name: "text", label: "Task", value: todo.text, hideLabel: true },
+      { name: "due", label: "Day (optional)", type: "date", value: todo.due || "" },
+    ],
     submitLabel: "Save",
-    onSubmit: ({ text }) => { store.editTodo(todo.id, text); redraw(); },
+    onSubmit: ({ text, due }) => { store.editTodo(todo.id, text, due); redraw(); },
     onDelete: () => { store.deleteTodo(todo.id); redraw(); },
     deleteLabel: "Delete task",
   });
@@ -180,25 +190,13 @@ export function renderGoal(root, goalId) {
       return node;
     };
 
-    // Achieving the goal: prominent once every step is done (or when it has no steps).
-    let achieve;
-    if (goal.done) {
-      const undo = el("button", { class: "text-button", type: "button" }, "Mark as not achieved");
-      undo.addEventListener("click", () => { store.toggleGoal(goal.id); draw(); });
-      achieve = el("div", { class: "achieved" },
-        el("p", { class: "notice" }, `Achieved on ${formatDay(goal.doneAt.slice(0, 10))}. Well done.`), undo);
-    } else {
-      const ready = done.length === total;
-      const button = el("button", { class: `button${ready ? "" : " secondary"}`, type: "button" }, "Mark goal as achieved");
-      button.addEventListener("click", () => {
-        if (!ready && !confirm(`${open.length} of ${total} steps are still open. Mark the goal as achieved anyway?`)) return;
-        store.toggleGoal(goal.id);
-        draw();
-      });
-      achieve = button;
-    }
+    // A goal is marked achieved with its circle in the Goals list; here it only says so.
+    const achieved = goal.done && goal.doneAt
+      ? el("p", { class: "notice achieved" }, `Achieved on ${formatDay(goal.doneAt.slice(0, 10))}. Well done.`)
+      : null;
 
-    content.replaceChildren(
+    // (replaceChildren would print a missing piece as the word "null", so drop those first)
+    content.replaceChildren(...[
       el("a", { class: "back-link", href: "#/tasks/goals" }, "Goals"),
       el("h1", { class: `page-title goal-title${goal.done ? " is-done" : ""}` }, el("span", { class: "strike" }, goal.text)),
       el("div", { class: "meta-row" },
@@ -211,8 +209,8 @@ export function renderGoal(root, goalId) {
         el("h2", { class: "section-title" }, "Steps"),
         open.length ? el("ul", { class: "task-list" }, ...open.map(stepRow)) : null,
         done.length ? el("ul", { class: "task-list done-steps" }, ...done.map(stepRow)) : null),
-      achieve,
-    );
+      achieved,
+    ].filter(Boolean));
     arriving = null;
   }
 
@@ -295,6 +293,18 @@ function progressBar(done, total) {
 
 function chevron() {
   return svg("svg", { class: "row-chevron", viewBox: "0 0 24 24", "aria-hidden": "true" }, svg("path", { d: "M9.5 6l6 6-6 6" }));
+}
+
+// The day a to-do is for: "Today", "Tomorrow", "Yesterday", a weekday this week, else "3 January".
+function dayLabel(iso) {
+  const [y, m, d] = iso.split("-").map(Number);
+  const [ty, tm, td] = todayISO().split("-").map(Number);
+  const diff = Math.round((new Date(y, m - 1, d) - new Date(ty, tm - 1, td)) / 86400000);
+  if (diff === 0) return "Today";
+  if (diff === 1) return "Tomorrow";
+  if (diff === -1) return "Yesterday";
+  if (diff > 1 && diff < 7) return new Date(y, m - 1, d).toLocaleDateString("en-GB", { weekday: "long" });
+  return formatDay(iso);
 }
 
 const isLate = (goal) => Boolean(goal.due && !goal.done && goal.due < todayISO());

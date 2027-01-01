@@ -1,6 +1,6 @@
 // Tasks: the to-do list and the goals, kept only on this phone (localStorage).
 // Nothing leaves the phone; Settings has an export/import backup (js/backup.js).
-// Shape: { todos: [{id, text, done, doneAt, createdAt}],
+// Shape: { todos: [{id, text, due, done, doneAt, createdAt}],   (due: the day it's for, optional)
 //          goals: [{id, text, due, done, doneAt, createdAt, steps: [{id, text, done, doneAt}]}] }
 const KEY = "trackr.tasks.v1";
 
@@ -36,7 +36,7 @@ function normalise(data) {
   });
   const list = (v) => (Array.isArray(v) ? v : []);
   return {
-    todos: list(data?.todos).map(item).filter((t) => t.text),
+    todos: list(data?.todos).map((t) => ({ ...item(t), due: cleanDate(t?.due) })).filter((t) => t.text),
     goals: list(data?.goals).map((g) => ({
       ...item(g),
       due: cleanDate(g?.due),
@@ -60,10 +60,10 @@ export function split(items) {
 
 // ---- To-do --------------------------------------------------------------------------------
 
-export function addTodo(text) {
+export function addTodo(text, due = null) {
   const t = clean(text);
   if (!t) return null;
-  const todo = { id: newId(), text: t, done: false, doneAt: null, createdAt: now() };
+  const todo = { id: newId(), text: t, due: cleanDate(due), done: false, doneAt: null, createdAt: now() };
   load().todos.push(todo);
   save();
   return todo;
@@ -71,10 +71,10 @@ export function addTodo(text) {
 
 export function toggleTodo(id) { toggle(load().todos.find((t) => t.id === id)); }
 
-export function editTodo(id, text) {
+export function editTodo(id, text, due = null) {
   const todo = load().todos.find((t) => t.id === id);
   const t = clean(text);
-  if (todo && t) { todo.text = t; save(); }
+  if (todo && t) { todo.text = t; todo.due = cleanDate(due); save(); }
 }
 
 export function deleteTodo(id) {

@@ -624,7 +624,6 @@ body {
 .goal-steps .section-title { margin-bottom: 0.5rem; }
 .done-steps { margin-top: 1.25rem; }
 .achieved { margin-top: 1.5rem; }
-.achieved .notice { margin: 0 0 0.25rem; }
 
 /* The + button. Extra space under the lists so the last row can scroll clear of it. */
 .tasks-body, .goal-screen { padding-bottom: 4.5rem; }
