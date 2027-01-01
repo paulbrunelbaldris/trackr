@@ -302,7 +302,7 @@ body {
 .neural-stage {
   position: relative;
   /* Fill the screen between the header and the tab bar, edge to edge. */
-  height: calc(100svh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--tabbar-height) - 10.25rem);
+  height: calc(100svh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--tabbar-height) - 8.25rem);
   min-height: 20rem;
   margin: 0.75rem calc(-1 * var(--gutter)) -2rem;
   /* The network fades out at its edges instead of being cut. */
@@ -471,7 +471,6 @@ body {
   box-shadow: 0 1px 3px rgba(24, 33, 46, 0.12);
 }
 
-.empty { margin: 1rem 0 0; color: var(--ink-soft); }
 .task-list { list-style: none; margin: 0; padding: 0; }
 .task {
   display: flex;
@@ -676,25 +675,24 @@ body {
 .tab {
   flex: 0 1 7rem;
   display: grid;
-  justify-items: center;
-  gap: 0.15rem;
+  place-items: center;
   min-height: 2.9rem;
   padding: 0.3rem 0;
   color: var(--ink-soft);
   text-decoration: none;
-  font-size: 0.75rem;
   -webkit-tap-highlight-color: transparent;
 }
 .tab svg {
-  width: 1.5rem;
-  height: 1.5rem;
+  width: 1.65rem;
+  height: 1.65rem;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.75;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.tab[aria-current="page"] { color: var(--ink); font-weight: 700; }
+.tab[aria-current="page"] { color: var(--ink); }
+.tab[aria-current="page"] svg { stroke-width: 2.1; }
 
 /* Accessibility */
 :focus-visible { outline: 2px solid var(--gloss-ink); outline-offset: 2px; border-radius: 0.25rem; }

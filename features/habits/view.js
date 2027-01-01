@@ -93,7 +93,6 @@ function backgroundField(nodes) {
 function buildNetwork(root, initialArea) {
   const nodes = layout();
   const title = el("h1", { class: "page-title" });
-  const lede = el("p", { class: "lede" });
   const back = el("button", { class: "neural-back", type: "button" }, "All areas");
   const stage = el("div", { class: "neural-stage" }, back);
 
@@ -188,7 +187,7 @@ function buildNetwork(root, initialArea) {
     class: "neural", preserveAspectRatio: "xMidYMid meet", role: "group", "aria-label": "Your habit areas",
   }, backgroundField(points), axons, pulses, subLayer, core, hubLayer);
   stage.append(drawing);
-  root.replaceChildren(el("header", { class: "habits-header" }, title, lede), stage);
+  root.replaceChildren(el("header", { class: "habits-header" }, title), stage);
 
   // ---- Camera ----
   let focusId = null;
@@ -267,7 +266,6 @@ function buildNetwork(root, initialArea) {
     });
     back.tabIndex = id ? 0 : -1;
     title.textContent = area ? area.name : "Habits";
-    lede.textContent = area ? "Tap a habit to open it." : "Tap an area to see its habits.";
     const box = fit(id ? areaBox(id) : overviewBox());
     if (animate) moveCamera(box); else setView(box);
   }

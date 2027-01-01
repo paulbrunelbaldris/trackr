@@ -30,15 +30,12 @@ export function renderTasks(root, section = "todo") {
     lede.textContent = goals
       ? countLine(open.length, "in progress", done.length, "achieved")
       : countLine(open.length, "to do", done.length, "done");
+    lede.hidden = !lede.textContent;
 
     const row = goals ? goalRow : todoRow;
     const children = [];
     if (open.length) {
       children.push(el("ul", { class: "task-list" }, ...open.map((item) => row(item))));
-    } else {
-      children.push(el("p", { class: "empty" }, goals
-        ? (done.length ? "All your goals are achieved. Tap + to set a new one." : "No goals yet. Tap + to add one.")
-        : (done.length ? "All done. Tap + to add a task." : "Nothing to do. Tap + to add a task.")));
     }
     if (done.length) {
       const clear = el("button", { class: "text-button", type: "button" }, "Clear");
@@ -211,7 +208,6 @@ export function renderGoal(root, goalId) {
         el("p", { class: "hint" }, `${done.length} of ${total} steps done`)) : null,
       el("section", { class: "goal-steps", "aria-label": "Steps" },
         el("h2", { class: "section-title" }, "Steps"),
-        total ? null : el("p", { class: "empty" }, "No steps yet. Tap + to add the first one."),
         open.length ? el("ul", { class: "task-list" }, ...open.map(stepRow)) : null,
         done.length ? el("ul", { class: "task-list done-steps" }, ...done.map(stepRow)) : null),
       achieve,
@@ -277,7 +273,7 @@ function setTabTarget(href) {
 }
 
 function countLine(open, openWord, done, doneWord) {
-  if (!open && !done) return "Your list is empty.";
+  if (!open && !done) return "";
   return `${open} ${openWord} · ${done} ${doneWord}`;
 }
 
