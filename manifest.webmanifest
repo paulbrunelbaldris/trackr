@@ -1,7 +1,7 @@
 {
   "name": "Trackr",
   "short_name": "Trackr",
-  "description": "Your morning recap and your habits.",
+  "description": "Your morning recap, your habits, your tasks and your calendar.",
   "start_url": "./#/today",
   "scope": "./",
   "display": "standalone",

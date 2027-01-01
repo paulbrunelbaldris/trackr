@@ -1,5 +1,5 @@
 // Tasks: the to-do list and the goals, kept only on this phone (localStorage).
-// Nothing leaves the phone; Settings has an export/import backup.
+// Nothing leaves the phone; Settings has an export/import backup (js/backup.js).
 // Shape: { todos: [{id, text, done, doneAt, createdAt}],
 //          goals: [{id, text, due, done, doneAt, createdAt, steps: [{id, text, done, doneAt}]}] }
 const KEY = "trackr.tasks.v1";
@@ -156,18 +156,14 @@ function toggle(item) {
   save();
 }
 
-// ---- Backup -------------------------------------------------------------------------------
+// ---- Backup (see js/backup.js) -----------------------------------------------------------
 
-export function exportData() {
-  return JSON.stringify({ app: "trackr-tasks", version: 1, exportedAt: now(), ...load() }, null, 2);
-}
+export const snapshot = () => ({ todos: load().todos, goals: load().goals });
 
-// Replaces everything with the file's contents. Throws if the file isn't a Trackr tasks backup.
-export function importData(text) {
-  let data;
-  try { data = JSON.parse(text); } catch { throw new Error("This file isn't a Trackr backup."); }
-  if (data?.app !== "trackr-tasks" || !Array.isArray(data.todos) || !Array.isArray(data.goals)) {
-    throw new Error("This file isn't a Trackr tasks backup.");
+// Replaces everything. Throws if the data isn't a tasks backup.
+export function restore(data) {
+  if (!Array.isArray(data?.todos) || !Array.isArray(data?.goals)) {
+    throw new Error("This file isn't a Trackr backup.");
   }
   state = normalise(data);
   save();

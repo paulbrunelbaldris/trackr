@@ -1,13 +1,14 @@
-// App shell: tabs, routing (#/today, #/today/past, #/day/<date>, #/habits…, #/tasks…, #/settings), settings, errors.
+// App shell: tabs, routing (#/today, #/today/past, #/day/<date>, #/habits…, #/tasks…, #/calendar…, #/settings), settings, errors.
 // Each feature renders into <main id="view">; new features add a route and a tab.
 // Routes with needsData read the private repo and ask for the access key first.
 import { CONFIG } from "./config.js";
 import { DataError, clearToken, getToken, needsToken, setToken } from "./data.js";
-import { el } from "./ui.js";
+import { el, todayISO } from "./ui.js";
+import { exportBackup, readBackup, restoreBackup } from "./backup.js";
 import { loadIndex, renderArchivedDay, renderToday } from "../features/newsletter/view.js";
 import { renderHabit, renderHabits } from "../features/habits/view.js";
 import { renderGoal, renderTasks } from "../features/tasks/view.js";
-import { exportData, importData } from "../features/tasks/store.js";
+import { isValidDate, renderCalendar } from "../features/calendar/view.js";
 
 const view = document.getElementById("view");
 
@@ -21,6 +22,9 @@ const routes = [
   { pattern: /^#\/tasks$/, tab: "tasks", render: (root) => renderTasks(root, "todo") },
   { pattern: /^#\/tasks\/goals$/, tab: "tasks", render: (root) => renderTasks(root, "goals") },
   { pattern: /^#\/tasks\/goals\/([\w-]+)$/, tab: "tasks", render: (root, m) => renderGoal(root, m[1]) },
+  { pattern: /^#\/calendar$/, tab: "calendar", render: (root) => renderCalendar(root, "day", todayISO()) },
+  { pattern: /^#\/calendar\/(day|week)\/(\d{4}-\d{2}-\d{2})$/, tab: "calendar", render: (root, m) => calendarRoute(root, m[1], m[2]) },
+  { pattern: /^#\/calendar\/month\/(\d{4}-\d{2})$/, tab: "calendar", render: (root, m) => calendarRoute(root, "month", `${m[1]}-01`) },
   { pattern: /^#\/settings$/, tab: "settings", render: (root) => renderSettings(root) },
 ];
 
@@ -42,6 +46,12 @@ async function route() {
     view.removeAttribute("aria-busy");
     window.scrollTo(0, 0);
   }
+}
+
+// A date that doesn't exist (e.g. 2027-02-31) goes back to today.
+function calendarRoute(root, mode, date) {
+  if (!isValidDate(date)) { location.replace("#/calendar"); return; }
+  renderCalendar(root, mode, date);
 }
 
 function setActiveTab(tab) {
@@ -128,20 +138,20 @@ async function renderSettings(root) {
       await registration?.update();
       updateStatus.textContent = registration?.installing || registration?.waiting
         ? "New version found. The app will restart in a moment."
-        : "You have the latest version. New recaps load each time you open Today.";
+        : "You have the latest version. New recaps load each time you open News.";
     } catch {
       updateStatus.textContent = "Couldn't check. Try again when you're online.";
     }
   });
 
-  // Tasks backup: the to-do list and goals live only on this phone, so keep a copy in Files.
+  // Backup: tasks, goals and calendar events live only on this phone, so keep a copy in Files.
   const exportButton = el("button", { class: "button secondary", type: "button" }, "Export backup");
   const importButton = el("button", { class: "button secondary", type: "button" }, "Import backup");
   const fileInput = el("input", { type: "file", accept: "application/json,.json", class: "visually-hidden", tabindex: "-1" });
   const backupStatus = el("p", { class: "field-status", role: "status" });
   exportButton.addEventListener("click", async () => {
-    const name = `trackr-tasks-${new Date().toISOString().slice(0, 10)}.json`;
-    const file = new File([exportData()], name, { type: "application/json" });
+    const name = `trackr-backup-${todayISO()}.json`;
+    const file = new File([exportBackup()], name, { type: "application/json" });
     try {
       if (navigator.canShare?.({ files: [file] })) {
         await navigator.share({ files: [file] }); // on the iPhone: "Save to Files"
@@ -160,10 +170,14 @@ async function renderSettings(root) {
     const file = fileInput.files?.[0];
     fileInput.value = "";
     if (!file) return;
-    if (!confirm("Replace the tasks and goals on this phone with the ones in this backup?")) return;
     try {
-      const { todos, goals } = importData(await file.text());
-      backupStatus.textContent = `Backup restored: ${todos} tasks and ${goals} goals.`;
+      const backup = readBackup(await file.text());
+      const what = backup.calendar ? "tasks, goals and calendar events" : "tasks and goals";
+      if (!confirm(`Replace the ${what} on this phone with the ones in this backup?`)) return;
+      const { todos, goals, events } = restoreBackup(backup);
+      backupStatus.textContent = events === undefined
+        ? `Backup restored: ${todos} tasks and ${goals} goals.`
+        : `Backup restored: ${todos} tasks, ${goals} goals and ${events} events.`;
     } catch (err) {
       backupStatus.textContent = err.message || "Couldn't read this file.";
     }
@@ -176,10 +190,10 @@ async function renderSettings(root) {
       CONFIG.dataMode === "local"
         ? el("p", { class: "hint" }, "Development mode: reading data from the project folder, no key needed.")
         : form),
-    el("section", { class: "settings-group", "aria-label": "Tasks backup" },
-      el("h2", { class: "section-title" }, "Tasks backup"),
+    el("section", { class: "settings-group", "aria-label": "Backup" },
+      el("h2", { class: "section-title" }, "Backup"),
       el("p", { class: "hint" },
-        "Your tasks and goals are saved only on this phone. Export a copy now and then (e.g. to Files), and import it if you reinstall the app."),
+        "Your tasks, goals and calendar events are saved only on this phone. Export a copy now and then (e.g. to Files), and import it if you reinstall the app."),
       el("div", { class: "row" }, exportButton, importButton),
       fileInput,
       backupStatus),

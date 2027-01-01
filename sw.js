@@ -1,6 +1,6 @@
 // Service worker: the app shell works offline, and recaps already read stay readable offline.
 // Bump VERSION whenever app files change, so phones pick up the new version.
-const VERSION = "trackr-v11";
+const VERSION = "trackr-v12";
 const SHELL_CACHE = `${VERSION}-shell`;
 const DATA_CACHE = "trackr-data"; // kept across versions: saved recaps
 
@@ -13,11 +13,15 @@ const SHELL = [
   "./js/config.js",
   "./js/data.js",
   "./js/ui.js",
+  "./js/sheet.js",
+  "./js/backup.js",
   "./features/newsletter/view.js",
   "./features/habits/structure.js",
   "./features/habits/view.js",
   "./features/tasks/store.js",
   "./features/tasks/view.js",
+  "./features/calendar/store.js",
+  "./features/calendar/view.js",
   "./fonts/atkinson-400.woff2",
   "./fonts/atkinson-700.woff2",
   "./fonts/literata-var.woff2",

@@ -3,6 +3,7 @@
 // Ticking an item strikes it through, then it moves down to the Done block.
 // Everything is saved on this phone only (see store.js).
 import { el, formatDay, svg, todayISO } from "../../js/ui.js";
+import { fab, openSheet, segment } from "../../js/sheet.js";
 import * as store from "./store.js";
 
 const MOVE_DELAY = 700; // ms the struck-through row stays in place before moving to Done
@@ -263,10 +264,6 @@ function editStepSheet(root, goal, step, redraw) {
 
 // ---- Pieces -------------------------------------------------------------------------------
 
-function segment(href, text, current) {
-  return el("a", { class: "seg", href, "aria-current": current ? "page" : null }, text);
-}
-
 // The Tasks tab reopens the section last shown.
 function setTabTarget(href) {
   document.querySelector('.tab[data-tab="tasks"]')?.setAttribute("href", href);
@@ -307,66 +304,4 @@ function dueLabel(goal, long = false) {
   const day = formatDay(goal.due);
   if (isLate(goal)) return long ? `Target date was ${day}` : `Was due ${day}`;
   return long ? `Target date: ${day}` : `By ${day}`;
-}
-
-function fab(label, onClick) {
-  const button = el("button", { class: "fab", type: "button", "aria-label": label },
-    svg("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" }, svg("path", { d: "M12 5v14M5 12h14" })));
-  button.addEventListener("click", onClick);
-  return button;
-}
-
-// A card that drops in at the top of the screen (above the iPhone keyboard) with a small form.
-// onSubmit(values) may return a status line; with keepOpen the card stays for the next entry.
-// onDelete returning false keeps the card open (e.g. the person cancelled a confirm).
-let sheetCount = 0;
-function openSheet(root, { title, fields, submitLabel, onSubmit, keepOpen = false, onDelete = null, deleteLabel = "Delete" }) {
-  const n = ++sheetCount;
-  const inputs = {};
-  const fieldNodes = fields.map((f) => {
-    const id = `sheet${n}-${f.name}`;
-    const input = el("input", {
-      id, name: f.name, type: f.type || "text", value: f.value || "", placeholder: f.placeholder || null,
-      autocomplete: "off", maxlength: f.type === "date" ? null : "300",
-      enterkeyhint: f.type === "date" ? null : (keepOpen ? "enter" : "done"),
-    });
-    inputs[f.name] = input;
-    return el("div", { class: "field" },
-      el("label", { for: id, class: f.hideLabel ? "visually-hidden" : null }, f.label), input);
-  });
-  const first = inputs[fields[0].name];
-  const status = el("p", { class: "field-status", role: "status" });
-  const submit = el("button", { class: "button", type: "submit" }, submitLabel);
-  const close = el("button", { class: "text-button", type: "button" }, "Close");
-  const del = onDelete ? el("button", { class: "text-button danger", type: "button" }, deleteLabel) : null;
-  const titleId = `sheet${n}-title`;
-  const form = el("form", { class: "sheet-body" },
-    el("h2", { class: "sheet-title", id: titleId }, title),
-    ...fieldNodes,
-    el("div", { class: "row sheet-actions" }, submit, del, close),
-    status);
-  const dialog = el("dialog", { class: "sheet", "aria-labelledby": titleId }, form);
-
-  form.addEventListener("submit", (event) => {
-    event.preventDefault();
-    if (!first.value.trim()) { status.textContent = "Write something first."; first.focus(); return; }
-    const values = Object.fromEntries(Object.entries(inputs).map(([k, input]) => [k, input.value]));
-    const message = onSubmit(values);
-    if (keepOpen) {
-      first.value = "";
-      status.textContent = message || "";
-      first.focus();
-    } else {
-      dialog.close();
-    }
-  });
-  close.addEventListener("click", () => dialog.close());
-  del?.addEventListener("click", () => { if (onDelete() !== false) dialog.close(); });
-  // Tapping outside the card closes it.
-  dialog.addEventListener("click", (event) => { if (event.target === dialog) dialog.close(); });
-  dialog.addEventListener("close", () => dialog.remove());
-
-  root.append(dialog);
-  dialog.showModal();
-  first.focus();
 }
