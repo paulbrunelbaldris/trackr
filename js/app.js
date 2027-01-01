@@ -1,4 +1,4 @@
-// App shell: tabs, routing (#/today, #/habits…, #/archive, #/day/<date>, #/settings), settings, errors.
+// App shell: tabs, routing (#/today, #/habits…, #/tasks…, #/archive, #/day/<date>, #/settings), settings, errors.
 // Each feature renders into <main id="view">; new features add a route and a tab.
 // Routes with needsData read the private repo and ask for the access key first.
 import { CONFIG } from "./config.js";
@@ -6,6 +6,8 @@ import { DataError, clearToken, getToken, needsToken, setToken } from "./data.js
 import { el } from "./ui.js";
 import { loadIndex, renderArchive, renderArchivedDay, renderToday } from "../features/newsletter/view.js";
 import { renderHabit, renderHabits } from "../features/habits/view.js";
+import { renderGoal, renderTasks } from "../features/tasks/view.js";
+import { exportData, importData } from "../features/tasks/store.js";
 
 const view = document.getElementById("view");
 
@@ -14,6 +16,9 @@ const routes = [
   { pattern: /^#\/habits$/, tab: "habits", render: (root) => renderHabits(root) },
   { pattern: /^#\/habits\/([a-z-]+)$/, tab: "habits", render: (root, m) => renderHabits(root, m[1]) },
   { pattern: /^#\/habits\/([a-z-]+)\/([a-z-]+)$/, tab: "habits", render: (root, m) => renderHabit(root, m[1], m[2]) },
+  { pattern: /^#\/tasks$/, tab: "tasks", render: (root) => renderTasks(root, "todo") },
+  { pattern: /^#\/tasks\/goals$/, tab: "tasks", render: (root) => renderTasks(root, "goals") },
+  { pattern: /^#\/tasks\/goals\/([\w-]+)$/, tab: "tasks", render: (root, m) => renderGoal(root, m[1]) },
   { pattern: /^#\/archive$/, tab: "archive", needsData: true, render: (root) => renderArchive(root) },
   { pattern: /^#\/day\/(\d{4}-\d{2}-\d{2})$/, tab: "archive", needsData: true, render: (root, m) => renderArchivedDay(root, m[1]) },
   { pattern: /^#\/settings$/, tab: "settings", render: (root) => renderSettings(root) },
@@ -129,6 +134,41 @@ async function renderSettings(root) {
     }
   });
 
+  // Tasks backup: the to-do list and goals live only on this phone, so keep a copy in Files.
+  const exportButton = el("button", { class: "button secondary", type: "button" }, "Export backup");
+  const importButton = el("button", { class: "button secondary", type: "button" }, "Import backup");
+  const fileInput = el("input", { type: "file", accept: "application/json,.json", class: "visually-hidden", tabindex: "-1" });
+  const backupStatus = el("p", { class: "field-status", role: "status" });
+  exportButton.addEventListener("click", async () => {
+    const name = `trackr-tasks-${new Date().toISOString().slice(0, 10)}.json`;
+    const file = new File([exportData()], name, { type: "application/json" });
+    try {
+      if (navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ files: [file] }); // on the iPhone: "Save to Files"
+      } else {
+        const link = el("a", { href: URL.createObjectURL(file), download: name });
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+      }
+      backupStatus.textContent = "Backup ready.";
+    } catch (err) {
+      backupStatus.textContent = err?.name === "AbortError" ? "" : "Couldn't export the backup.";
+    }
+  });
+  importButton.addEventListener("click", () => fileInput.click());
+  fileInput.addEventListener("change", async () => {
+    const file = fileInput.files?.[0];
+    fileInput.value = "";
+    if (!file) return;
+    if (!confirm("Replace the tasks and goals on this phone with the ones in this backup?")) return;
+    try {
+      const { todos, goals } = importData(await file.text());
+      backupStatus.textContent = `Backup restored: ${todos} tasks and ${goals} goals.`;
+    } catch (err) {
+      backupStatus.textContent = err.message || "Couldn't read this file.";
+    }
+  });
+
   root.replaceChildren(
     el("h1", { class: "page-title" }, "Settings"),
     el("section", { class: "settings-group", "aria-label": "GitHub access" },
@@ -136,6 +176,13 @@ async function renderSettings(root) {
       CONFIG.dataMode === "local"
         ? el("p", { class: "hint" }, "Development mode: reading data from the project folder, no key needed.")
         : form),
+    el("section", { class: "settings-group", "aria-label": "Tasks backup" },
+      el("h2", { class: "section-title" }, "Tasks backup"),
+      el("p", { class: "hint" },
+        "Your tasks and goals are saved only on this phone. Export a copy now and then (e.g. to Files), and import it if you reinstall the app."),
+      el("div", { class: "row" }, exportButton, importButton),
+      fileInput,
+      backupStatus),
     el("section", { class: "settings-group", "aria-label": "App" },
       el("h2", { class: "section-title" }, "App"),
       el("div", { class: "row" }, update),

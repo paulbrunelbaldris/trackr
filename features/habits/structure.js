@@ -49,6 +49,15 @@ export const AREAS = [
       { id: "creatine", name: "Creatine" },
     ],
   },
+  {
+    id: "skincare",
+    name: "Skincare",
+    icon: "M12 3.5c3 3.6 5.5 6.8 5.5 10a5.5 5.5 0 0 1-11 0c0-3.2 2.5-6.4 5.5-10zM9.3 13.8a2.8 2.8 0 0 0 2.2 2.7",
+    habits: [
+      { id: "cream", name: "Cream" },
+      { id: "exfoliator", name: "Exfoliator" },
+    ],
+  },
 ];
 
 export const findArea = (id) => AREAS.find((area) => area.id === id);

@@ -37,6 +37,7 @@
   --reading: #2F5F9E;
   --music: #7B4FA2;
   --supplements: #A8741A;
+  --skincare: #B0447A;
 
   --sans: "Atkinson Hyperlegible", system-ui, -apple-system, sans-serif;
   --serif: "Literata", Georgia, serif;
@@ -66,6 +67,7 @@
     --reading: #8EB5EC;
     --music: #C4A3E8;
     --supplements: #E3B662;
+    --skincare: #EE9BC0;
   }
 }
 
@@ -295,6 +297,7 @@ body {
 [data-area="reading"] { --area: var(--reading); }
 [data-area="music"] { --area: var(--music); }
 [data-area="supplements"] { --area: var(--supplements); }
+[data-area="skincare"] { --area: var(--skincare); }
 
 .neural-stage {
   position: relative;
@@ -438,6 +441,219 @@ body {
   background: var(--area);
   box-shadow: 0 0 0 0.3rem color-mix(in srgb, var(--area) 15%, transparent);
 }
+
+/* Tasks: to-do list and goals */
+.tasks-header { margin-bottom: 1.25rem; }
+.segmented {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.25rem;
+  margin-top: 1.1rem;
+  padding: 0.25rem;
+  background: var(--wash);
+  border-radius: 0.75rem;
+  max-width: 22rem;
+}
+.seg {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.5rem;
+  border-radius: 0.55rem;
+  color: var(--ink-soft);
+  text-decoration: none;
+  font-weight: 700;
+  -webkit-tap-highlight-color: transparent;
+}
+.seg[aria-current="page"] {
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 1px 3px rgba(24, 33, 46, 0.12);
+}
+
+.empty { margin: 1rem 0 0; color: var(--ink-soft); }
+.task-list { list-style: none; margin: 0; padding: 0; }
+.task {
+  display: flex;
+  align-items: flex-start;
+  border-bottom: 1px solid var(--rule);
+}
+.task-list .task:first-child { border-top: 1px solid var(--rule); }
+
+.check {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  min-height: 3.25rem;
+  margin-left: -0.5rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.check svg {
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 2px solid var(--ink-soft);
+  border-radius: 50%;
+  fill: none;
+  stroke: var(--paper);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 16;
+  stroke-dashoffset: 16;
+  transition: background 160ms ease, border-color 160ms ease, stroke-dashoffset 260ms ease 80ms;
+}
+.check:active svg { transform: scale(0.9); }
+.task.is-done .check svg {
+  background: var(--gloss-ink);
+  border-color: var(--gloss-ink);
+  stroke-dashoffset: 0;
+}
+.task.is-ticking .check svg { animation: tick-pop 360ms ease-out; }
+@keyframes tick-pop {
+  0% { transform: scale(0.85); }
+  55% { transform: scale(1.18); }
+  100% { transform: scale(1); }
+}
+
+.task-body {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 0.2rem;
+  align-content: center;
+  min-height: 3.25rem;
+  padding: 0.8rem 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.task-body:active { background: var(--wash); }
+.task-text { font-size: var(--step-1); line-height: 1.35; overflow-wrap: anywhere; }
+/* The strike-through is drawn as a line that sweeps across the text. */
+.strike {
+  background: linear-gradient(currentColor, currentColor) no-repeat 0 58% / 0 0.09em;
+  transition: background-size 320ms ease-out, color 320ms ease;
+}
+.task.is-done .strike, .goal-title.is-done .strike {
+  background-size: 100% 0.09em;
+  color: var(--ink-soft);
+}
+.task.is-arriving { animation: arrive 320ms ease-out; }
+@keyframes arrive {
+  from { opacity: 0; transform: translateY(-0.4rem); }
+  to { opacity: 1; transform: none; }
+}
+
+.task-meta { color: var(--ink-soft); font-size: var(--step--1); }
+.is-late { color: var(--sport); }
+.goal-row .task-body { grid-template-columns: 1fr auto; column-gap: 0.5rem; }
+.goal-row .task-body > :not(.row-chevron) { grid-column: 1; }
+.row-chevron {
+  grid-column: 2;
+  grid-row: 1 / span 3;
+  align-self: center;
+  width: 1.1rem;
+  height: 1.1rem;
+  fill: none;
+  stroke: var(--ink-soft);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.progress {
+  display: block;
+  height: 0.3rem;
+  margin-top: 0.2rem;
+  max-width: 14rem;
+  background: var(--rule);
+  border-radius: 1rem;
+  overflow: hidden;
+}
+.progress-fill {
+  display: block;
+  height: 100%;
+  background: var(--gloss-ink);
+  border-radius: inherit;
+  transition: width 300ms ease;
+}
+
+.done-block { margin-top: 2rem; }
+.block-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.block-head .section-title { margin: 0; }
+
+/* One goal */
+.goal-title { overflow-wrap: anywhere; }
+.goal-progress { margin-top: 1.25rem; }
+.goal-progress .progress { height: 0.45rem; max-width: none; margin: 0 0 0.4rem; }
+.goal-steps { margin-top: 1.75rem; }
+.goal-steps .section-title { margin-bottom: 0.5rem; }
+.done-steps { margin-top: 1.25rem; }
+.achieved { margin-top: 1.5rem; }
+.achieved .notice { margin: 0 0 0.25rem; }
+
+/* The + button */
+.fab {
+  position: fixed;
+  right: calc(env(safe-area-inset-right) + 1.25rem);
+  bottom: calc(env(safe-area-inset-bottom) + var(--tabbar-height) + 1.25rem);
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  width: 3.5rem;
+  height: 3.5rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--paper);
+  box-shadow: 0 6px 18px rgba(24, 33, 46, 0.28);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 120ms ease;
+}
+.fab:active { transform: scale(0.92); }
+.fab svg { width: 1.6rem; height: 1.6rem; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
+
+/* The add / edit card (drops in from the top, so the iPhone keyboard never covers it) */
+.sheet {
+  width: min(calc(100% - 2 * var(--gutter)), 36rem);
+  max-width: none;
+  margin: calc(env(safe-area-inset-top) + 0.75rem) auto auto;
+  padding: 0;
+  border: 0;
+  border-radius: 1rem;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25);
+}
+.sheet[open] { animation: sheet-in 200ms ease-out; }
+@keyframes sheet-in {
+  from { opacity: 0; transform: translateY(-1rem); }
+  to { opacity: 1; transform: none; }
+}
+.sheet::backdrop { background: rgba(10, 16, 24, 0.4); }
+.sheet-body { display: grid; gap: 0.9rem; padding: 1.1rem 1.1rem 0.6rem; }
+.sheet-title { margin: 0; font-size: var(--step-2); }
+.sheet input[type="date"] { min-height: 3rem; -webkit-appearance: none; appearance: none; text-align: left; }
+.sheet-actions { margin-top: 0.25rem; }
+.sheet-actions .text-button:last-child { margin-left: auto; }
+.text-button.danger { color: var(--sport); }
+.sheet .field-status { margin: 0; }
 
 /* Tab bar */
 .tabbar {
