@@ -1,9 +1,12 @@
 // Tasks: the to-do list and the goals, in two sections of the same tab.
 // Routes: #/tasks (to-do), #/tasks/goals (goals), #/tasks/goals/<id> (one goal and its steps).
-// Ticking an item strikes it through, then it moves down to the Done block.
+// Drawn as the System's mission window. Ticking an item makes its diamond burst and strikes it
+// through, then it moves down to the Done block; an achieved goal takes the whole screen.
 // Everything is saved on this phone only (see store.js).
 import { el, formatDay, svg, todayISO } from "../../js/ui.js";
 import { fab, openSheet, segment } from "../../js/sheet.js";
+import { sparksAt } from "../../js/fx.js";
+import { celebrate } from "./celebrate.js";
 import * as store from "./store.js";
 
 const MOVE_DELAY = 700; // ms the struck-through row stays in place before moving to Done
@@ -15,7 +18,6 @@ export function renderTasks(root, section = "todo") {
   const goals = section === "goals";
   setTabTarget(goals ? "#/tasks/goals" : "#/tasks");
 
-  const lede = el("p", { class: "lede" });
   const body = el("div", { class: "tasks-body" });
   const segmented = el("nav", { class: "segmented", "aria-label": "Tasks sections" },
     segment("#/tasks", "To-do", !goals),
@@ -30,13 +32,9 @@ export function renderTasks(root, section = "todo") {
     const { open, done } = store.split(items);
     // To-dos with a day come first, soonest first; the ones without a day follow.
     if (!goals) open.sort((a, b) => (a.due || "9999").localeCompare(b.due || "9999"));
-    lede.textContent = goals
-      ? countLine(open.length, "in progress", done.length, "achieved")
-      : countLine(open.length, "to do", done.length, "done");
-    lede.hidden = !lede.textContent;
-
     const row = goals ? goalRow : todoRow;
     const children = [];
+    if (items.length) children.push(windowHead(goals ? "Goals" : "To-do", done.length, items.length));
     if (open.length) {
       children.push(el("ul", { class: "task-list" }, ...open.map((item) => row(item))));
     }
@@ -54,7 +52,8 @@ export function renderTasks(root, section = "todo") {
           clear),
         el("ul", { class: "task-list" }, ...done.map((item) => row(item)))));
     }
-    body.replaceChildren(...children);
+    // Nothing to do: no window at all.
+    body.replaceChildren(...(children.length ? [el("section", { class: "sys-window missions" }, ...children)] : []));
     arriving = null;
   }
 
@@ -63,8 +62,7 @@ export function renderTasks(root, section = "todo") {
     flip(item.id);
     arriving = item.id;
     if (!item.done || reduceMotion()) { draw(); return; } // unticking moves straight back
-    rowNode.classList.add("is-done", "is-ticking");
-    rowNode.querySelector(".check").setAttribute("aria-pressed", "true");
+    strike(rowNode);
     clearTimeout(timer);
     timer = setTimeout(draw, MOVE_DELAY);
   }
@@ -85,7 +83,10 @@ export function renderTasks(root, section = "todo") {
   function goalRow(goal) {
     const node = el("li", { class: `${rowClass(goal, arriving)} goal-row` });
     const check = checkButton(goal);
-    check.addEventListener("click", () => toggle(goal, node, store.toggleGoal));
+    check.addEventListener("click", () => {
+      toggle(goal, node, store.toggleGoal);
+      if (goal.done) celebrate(goal.text);
+    });
     const doneSteps = goal.steps.filter((s) => s.done).length;
     const meta = [dueLabel(goal), goal.steps.length ? `${doneSteps}/${goal.steps.length} steps` : null]
       .filter(Boolean);
@@ -132,7 +133,7 @@ export function renderTasks(root, section = "todo") {
   });
 
   root.replaceChildren(
-    el("header", { class: "tasks-header" }, el("h1", { class: "page-title" }, "Tasks"), lede, segmented),
+    el("header", { class: "tasks-header" }, el("h1", { class: "page-title" }, "Tasks"), segmented),
     body, add);
   draw();
 }
@@ -178,8 +179,7 @@ export function renderGoal(root, goalId) {
         store.toggleStep(goal.id, step.id);
         arriving = step.id;
         if (!step.done || reduceMotion()) { draw(); return; }
-        node.classList.add("is-done", "is-ticking");
-        check.setAttribute("aria-pressed", "true");
+        strike(node);
         clearTimeout(timer);
         timer = setTimeout(draw, MOVE_DELAY);
       });
@@ -202,13 +202,10 @@ export function renderGoal(root, goalId) {
       el("div", { class: "meta-row" },
         el("p", { class: `lede${isLate(goal) ? " is-late" : ""}` }, dueLabel(goal, true) || "No target date"),
         edit),
-      total ? el("div", { class: "goal-progress" },
-        progressBar(done.length, total),
-        el("p", { class: "hint" }, `${done.length} of ${total} steps done`)) : null,
-      el("section", { class: "goal-steps", "aria-label": "Steps" },
-        el("h2", { class: "section-title" }, "Steps"),
+      total ? el("section", { class: "sys-window missions goal-steps", "aria-label": "Steps" },
+        windowHead("Steps", done.length, total),
         open.length ? el("ul", { class: "task-list" }, ...open.map(stepRow)) : null,
-        done.length ? el("ul", { class: "task-list done-steps" }, ...done.map(stepRow)) : null),
+        done.length ? el("ul", { class: "task-list done-steps" }, ...done.map(stepRow)) : null) : null,
       achieved,
     ].filter(Boolean));
     arriving = null;
@@ -267,9 +264,26 @@ function setTabTarget(href) {
   document.querySelector('.tab[data-tab="tasks"]')?.setAttribute("href", href);
 }
 
-function countLine(open, openWord, done, doneWord) {
-  if (!open && !done) return "";
-  return `${open} ${openWord} · ${done} ${doneWord}`;
+// The top of a mission window: its name, how many are done and the bar that fills up.
+function windowHead(name, done, total) {
+  return el("header", { class: "window-head" },
+    el("h2", { class: "window-title" }, name),
+    el("span", { class: "window-count", "aria-hidden": "true" }, `${done}/${total}`),
+    progressBar(done, total));
+}
+
+// The moment of ticking: the diamond bursts and a light runs over the text, striking it through.
+function strike(row) {
+  const check = row.querySelector(".check");
+  row.classList.add("is-done", "is-ticking");
+  check.setAttribute("aria-pressed", "true");
+  // The window's count and bar move at once, without waiting for the row to go down.
+  const head = row.closest(".missions").querySelector(".window-head");
+  const [done, total] = head.querySelector(".window-count").textContent.split("/").map(Number);
+  head.querySelector(".window-count").textContent = `${done + 1}/${total}`;
+  head.querySelector(".progress-fill").style.width = `${((done + 1) / total) * 100}%`;
+  const box = check.getBoundingClientRect();
+  sparksAt(box.left + box.width / 2, box.top + box.height / 2);
 }
 
 function rowClass(item, arriving) {
@@ -287,7 +301,7 @@ function progressBar(done, total) {
   const pct = total ? Math.round((done / total) * 100) : 0;
   return el("span", {
     class: "progress", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": String(total),
-    "aria-valuenow": String(done), "aria-label": `${done} of ${total} steps done`,
+    "aria-valuenow": String(done), "aria-label": `${done} of ${total} done`,
   }, el("span", { class: "progress-fill", style: `width:${pct}%` }));
 }
 

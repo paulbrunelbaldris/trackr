@@ -18,6 +18,12 @@
   font-weight: 200 900;
   font-display: swap;
 }
+@font-face {
+  font-family: "Chakra Petch"; /* the System screens */
+  src: url("fonts/chakra-petch-600.woff2") format("woff2");
+  font-weight: 600 700;
+  font-display: swap;
+}
 
 :root {
   color-scheme: light dark;
@@ -31,13 +37,7 @@
   --gloss-bg: #E2EEE9;
   --tabbar: rgba(242, 245, 248, 0.88);
 
-  /* Habit areas: one quiet colour each */
-  --sport: #C4553B;
-  --wellbeing: #2B6A58;
-  --reading: #2F5F9E;
-  --music: #7B4FA2;
-  --supplements: #A8741A;
-  --skincare: #B0447A;
+  --sport: #C4553B;      /* late dates, today, delete */
 
   /* Calendar: the events I add in the app */
   --mine: #2B6A58;
@@ -66,11 +66,6 @@
     --gloss-bg: #1A332C;
     --tabbar: rgba(16, 23, 32, 0.88);
     --sport: #F08B70;
-    --wellbeing: #8FD1BC;
-    --reading: #8EB5EC;
-    --music: #C4A3E8;
-    --supplements: #E3B662;
-    --skincare: #EE9BC0;
     --mine: #8FD1BC;
   }
 }
@@ -310,157 +305,6 @@ body {
   text-decoration: underline;
   text-underline-offset: 0.2em;
   cursor: pointer;
-}
-
-/* Habits: the neuron network */
-[data-area="sport"] { --area: var(--sport); }
-[data-area="wellbeing"] { --area: var(--wellbeing); }
-[data-area="reading"] { --area: var(--reading); }
-[data-area="music"] { --area: var(--music); }
-[data-area="supplements"] { --area: var(--supplements); }
-[data-area="skincare"] { --area: var(--skincare); }
-
-.neural-stage {
-  position: relative;
-  /* Fill the screen between the header and the tab bar, edge to edge. */
-  height: calc(100svh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--tabbar-height) - 8.25rem);
-  min-height: 20rem;
-  margin: 0.75rem calc(-1 * var(--gutter)) -2rem;
-  /* The network fades out at its edges instead of being cut. */
-  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 1.25rem, #000 calc(100% - 2.5rem), transparent);
-  mask-image: linear-gradient(to bottom, transparent, #000 1.25rem, #000 calc(100% - 2.5rem), transparent);
-}
-.neural {
-  display: block;
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-  -webkit-tap-highlight-color: transparent;
-  -webkit-user-select: none;
-  user-select: none;
-  --u: 1; /* world units per screen pixel, set by the camera */
-}
-.neural-back {
-  position: absolute;
-  z-index: 1;
-  top: 0;
-  left: var(--gutter);
-  min-height: 2.75rem;
-  padding: 0 0.9rem 0 0.7rem;
-  border: 1px solid var(--rule);
-  border-radius: 999px;
-  background: var(--tabbar);
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
-  color: var(--ink);
-  font: inherit;
-  cursor: pointer;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 220ms ease;
-}
-.neural-back::before { content: "‹ "; }
-.neural-stage.is-zoomed .neural-back { opacity: 1; pointer-events: auto; }
-
-/* Shared by every neuron. Transitions use the camera's timing. */
-.neural .hub, .neural .core, .neural .axon, .neural .pulses, .neural .field {
-  transition: opacity 420ms ease;
-}
-.n-hit { fill: transparent; }
-.n-halo { fill: var(--area, var(--ink)); opacity: 0.13; }
-.n-label {
-  font-family: var(--sans);
-  font-size: calc(var(--u) * 15px);
-  fill: var(--ink);
-  text-anchor: middle;
-  stroke: var(--paper);
-  stroke-width: calc(var(--u) * 4px);
-  stroke-linejoin: round;
-  paint-order: stroke;
-  pointer-events: none;
-}
-.n-label--hub { font-size: calc(var(--u) * 16px); font-weight: 700; }
-.n-label--core { font-size: calc(var(--u) * 13px); fill: var(--ink-soft); }
-
-.field circle { fill: var(--ink-soft); opacity: 0.22; }
-.field path { fill: none; stroke: var(--ink-soft); stroke-width: calc(var(--u) * 1px); opacity: 0.16; }
-
-.core .n-body { fill: var(--ink); }
-.core .n-halo { fill: var(--ink); opacity: 0.08; }
-
-.axon {
-  fill: none;
-  stroke: var(--area);
-  stroke-width: calc(var(--u) * 2px);
-  stroke-linecap: round;
-  opacity: 0.45;
-}
-.pulse { fill: var(--area); }
-
-.hub { cursor: pointer; outline: none; }
-.hub .n-body { fill: var(--area); transition: transform 200ms ease; transform-box: fill-box; transform-origin: center; }
-.hub .n-icon {
-  fill: none;
-  stroke: var(--paper);
-  stroke-width: 1.7;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  pointer-events: none;
-}
-.hub:active .n-body { transform: scale(0.94); }
-.hub:focus-visible .n-halo { opacity: 0.35; }
-
-/* Habits, folded against their area until it is opened. */
-.sub {
-  transform: translate(var(--fold-x), var(--fold-y)) scale(0.3);
-  transform-box: fill-box;
-  transform-origin: center;
-  opacity: 0;
-  pointer-events: none;
-  transition: transform 520ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 320ms ease;
-}
-.sub.is-open {
-  transform: none;
-  opacity: 1;
-  pointer-events: auto;
-  transition-delay: 160ms;
-}
-.sub-link { outline: none; }
-.sub .n-ring { fill: var(--paper); stroke: var(--area); stroke-width: 3; }
-.sub .n-dot { fill: var(--area); opacity: 0.85; }
-.sub-link:active .n-ring { fill: var(--wash); }
-.sub-link:focus-visible .n-halo { opacity: 0.35; }
-
-.dendrite {
-  fill: none;
-  stroke: var(--area);
-  stroke-width: calc(var(--u) * 2px);
-  stroke-linecap: round;
-  stroke-dasharray: 1;
-  stroke-dashoffset: 1; /* not drawn yet */
-  opacity: 0.55;
-  transition: stroke-dashoffset 480ms ease;
-}
-.dendrite.is-focus { stroke-dashoffset: 0; transition-delay: 120ms; }
-
-/* Zoomed in: everything except the opened area steps back. */
-.neural.has-focus .hub:not(.is-focus),
-.neural.has-focus .core,
-.neural.has-focus .axon:not(.is-focus),
-.neural.has-focus .pulses,
-.neural.has-focus .field { opacity: 0.2; }
-.neural.has-focus .axon.is-focus { opacity: 0.3; }
-
-/* A habit's own screen: the title carries its area's colour as a small neuron. */
-.habit-title { display: flex; align-items: center; gap: 0.6rem; }
-.habit-title::before {
-  content: "";
-  flex: none;
-  width: 0.75rem;
-  height: 0.75rem;
-  border-radius: 50%;
-  background: var(--area);
-  box-shadow: 0 0 0 0.3rem color-mix(in srgb, var(--area) 15%, transparent);
 }
 
 /* Tasks: to-do list and goals */
@@ -1028,6 +872,236 @@ body {
 }
 .tab[aria-current="page"] { color: var(--ink); }
 .tab[aria-current="page"] svg { stroke-width: 2.1; }
+
+/* ---- The System: Habits and Tasks --------------------------------------------------------
+   Same pieces as the rest of the app with other values, plus cut corners, crystals and light.
+   Violet (--feat) is kept for achieved goals. The canvas colours are in js/fx.js. */
+[data-world="system"] {
+  color-scheme: dark;
+  --paper: #060B1A;
+  --ink: #E6F1FF;
+  --ink-soft: #8FA9D0;
+  --rule: #1B315F;
+  --wash: #0E1E42;
+  --gloss-ink: #4DA8FF;
+  --gloss-bg: #0E1E42;
+  --sport: #FF7B72;
+  --ice: #CFEAFF;
+  --feat: #8B6CFF;
+  --tabbar: rgba(6, 11, 26, 0.94);
+  --display: "Chakra Petch", "Atkinson Hyperlegible", system-ui, sans-serif;
+}
+/* (set on each piece, so that each can choose its own --cut) */
+[data-world="system"] :is(.sys-window, .sheet, .segmented, .seg, .button) {
+  --cut: 1rem;
+  --cut-corners: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut));
+}
+[data-world="system"] .tabbar { -webkit-backdrop-filter: none; backdrop-filter: none; } /* a blur over a moving canvas is slow */
+[data-world="system"] .tab[aria-current="page"] { color: var(--gloss-ink); }
+[data-world="system"] :is(.page-title, .section-title, .seg, .button, .sheet-title, .back-link) { font-family: var(--display); font-weight: 600; letter-spacing: 0; }
+
+/* A window: cut corners and an edge of light, brightest at the two whole corners' ends */
+.sys-window, [data-world="system"] .sheet { position: relative; isolation: isolate; }
+[data-world="system"] .sheet { position: fixed; background: none; border-radius: 0; box-shadow: none; }
+.sys-window::before, .sys-window::after,
+[data-world="system"] .sheet::before, [data-world="system"] .sheet::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  clip-path: var(--cut-corners);
+  background: linear-gradient(135deg, var(--ice), #2C66B8 22%, #1D4079 55%, var(--gloss-ink));
+}
+.sys-window::after, [data-world="system"] .sheet::after { inset: 1.5px; background: linear-gradient(160deg, #11275A, #0A1634 60%); }
+
+/* Habits: the skill tree fills the screen behind the title and the tab bar */
+.tree {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: radial-gradient(120% 70% at 50% 46%, #0D2150, var(--paper) 72%);
+  -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: manipulation;
+}
+.tree-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.tree-header {
+  position: absolute;
+  top: calc(env(safe-area-inset-top) + 1.4rem);
+  left: calc(env(safe-area-inset-left) + var(--gutter));
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+}
+.tree-back {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  margin: 0 0.1rem 0 -0.9rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--gloss-ink);
+  cursor: pointer;
+}
+.tree-back[hidden] { display: none; }
+.tree-back svg { width: 1.6rem; height: 1.6rem; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: square; }
+.tree-taps { position: absolute; inset: 0; }
+.tree-tap { position: absolute; padding: 0; border: 0; background: none; cursor: pointer; }
+.tree-tap[hidden] { display: none; }
+
+/* A habit's own window */
+.habit-panel {
+  position: absolute;
+  inset: var(--tree-top, 6rem) 0 var(--tree-bottom, 4rem);
+  display: grid;
+  place-items: center;
+  overflow-y: auto;
+  padding: 1rem var(--gutter);
+}
+.habit-window {
+  display: grid;
+  justify-items: center;
+  gap: 1.4rem;
+  width: min(100%, 20rem);
+  padding: 2.4rem 1.5rem 2.2rem;
+}
+.habit-emblem { width: 8.5rem; height: 8.5rem; overflow: visible; }
+.emblem-edge { fill: none; stroke: var(--area); stroke-width: 1.5; }
+.emblem-face { fill: color-mix(in srgb, var(--area) 20%, #0A1634); stroke: var(--ice); stroke-width: 1; }
+.emblem-icon { fill: none; stroke: #F2F9FF; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
+.habit-name { margin: 0; font-family: var(--display); font-weight: 600; font-size: 2.125rem; line-height: 1.1; text-align: center; text-wrap: balance; }
+
+/* It opens from a line of light: first sideways, then up and down */
+.habit-panel.is-opening .habit-window { animation: window-open 400ms cubic-bezier(0.2, 0.9, 0.25, 1) both; }
+.habit-panel.is-opening :is(.habit-emblem, .habit-name) { animation: window-content 300ms 210ms cubic-bezier(0.2, 1.3, 0.4, 1) both; }
+.habit-panel.is-opening .habit-name { animation-delay: 270ms; }
+.habit-panel.is-closing { pointer-events: none; }
+.habit-panel.is-closing .habit-window { animation: window-close 190ms ease-in both; }
+@keyframes window-open {
+  0% { clip-path: inset(49.5% 50%); }
+  40% { clip-path: inset(49.5% 0); }
+  100% { clip-path: inset(0); }
+}
+@keyframes window-close {
+  60% { clip-path: inset(49.5% 0); opacity: 1; }
+  100% { clip-path: inset(49.5% 50%); opacity: 0; }
+}
+@keyframes window-content {
+  from { opacity: 0; transform: scale(0.7); }
+  to { opacity: 1; transform: none; }
+}
+
+/* Tasks: the mission window */
+.missions { padding: 1rem 1rem 0.6rem; }
+.goal-screen .missions { margin-top: 1.5rem; }
+.window-head { display: grid; grid-template-columns: 1fr auto; align-items: baseline; row-gap: 0.55rem; padding-left: 0.35rem; }
+.window-title { margin: 0; font-family: var(--display); font-weight: 600; font-size: var(--step-2); line-height: 1.2; }
+.window-count { font-family: var(--display); font-weight: 600; font-size: var(--step-2); color: var(--gloss-ink); font-variant-numeric: tabular-nums; }
+.window-head .progress { grid-column: 1 / -1; max-width: none; margin: 0; }
+[data-world="system"] .progress { border-radius: 0; }
+[data-world="system"] .progress-fill { background: linear-gradient(90deg, #2C66B8, var(--gloss-ink) 70%, var(--ice)); }
+.missions .task-list { margin-top: 0.5rem; }
+.missions .task-list .task:first-child { border-top: 0; }
+.missions .task-list .task:last-child { border-bottom: 0; }
+.missions .task { position: relative; }
+.missions .done-block { margin-top: 0.5rem; padding-top: 0.4rem; border-top: 1px solid var(--rule); }
+.missions .done-block .section-title { padding-left: 0.35rem; }
+.missions .done-steps { margin-top: 0.25rem; padding-top: 0.25rem; border-top: 1px solid var(--rule); }
+
+[data-world="system"] .check { min-height: 3.25rem; }
+[data-world="system"] .check svg { width: 1.2rem; height: 1.2rem; border-color: var(--gloss-ink); border-radius: 1px; transform: rotate(45deg); stroke-width: 3.2; }
+[data-world="system"] .check path { transform: rotate(-45deg); transform-origin: 12px 12px; }
+[data-world="system"] .check:active svg { transform: rotate(45deg) scale(0.86); }
+[data-world="system"] .task.is-done .check svg { border-color: var(--gloss-ink); background: var(--gloss-ink); }
+[data-world="system"] .task.is-ticking .check svg { animation: diamond-pop 380ms ease-out; }
+@keyframes diamond-pop {
+  0% { transform: rotate(45deg) scale(0.7); background: #FFF; }
+  45% { transform: rotate(45deg) scale(1.35); background: var(--ice); }
+  100% { transform: rotate(45deg) scale(1); }
+}
+/* The light that runs over the row as its text is struck through */
+.missions .task.is-ticking { overflow: hidden; }
+.missions .task.is-ticking::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(77, 168, 255, 0.22) 80%, rgba(207, 234, 255, 0.75) 99%, transparent);
+  transform: translateX(-101%);
+  animation: sweep 460ms 40ms ease-out;
+  pointer-events: none;
+}
+@keyframes sweep { to { transform: translateX(101%); } }
+
+[data-world="system"] .segmented { border-radius: 0; --cut: 0.6rem; clip-path: var(--cut-corners); }
+[data-world="system"] .seg { border-radius: 0; --cut: 0.45rem; }
+[data-world="system"] .seg[aria-current="page"] { background: #1F4C92; clip-path: var(--cut-corners); box-shadow: none; }
+[data-world="system"] .segmented .seg:focus-visible { outline-offset: -3px; }
+[data-world="system"] .button { --cut: 0.6rem; border: 0; border-radius: 0; clip-path: var(--cut-corners); background: var(--gloss-ink); color: #04102B; }
+[data-world="system"] .button:focus-visible { outline: 2px solid #04102B; outline-offset: -5px; }
+[data-world="system"] .field input { border-color: #2B4E8C; border-radius: 0; background: rgba(6, 11, 26, 0.55); }
+[data-world="system"] .notice { border-radius: 0; }
+[data-world="system"] .achieved { background: none; padding: 0; color: #B7A4FF; }
+/* The + is a crystal like the areas */
+[data-world="system"] .fab {
+  width: 3.5rem;
+  height: 3.9rem;
+  border-radius: 0;
+  background: linear-gradient(150deg, var(--ice), var(--gloss-ink) 45%, #2C66B8);
+  color: #04102B;
+  box-shadow: none;
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+}
+[data-world="system"] .fab:focus-visible { outline: 0; background: #FFF; }
+
+.fx-overlay { position: fixed; inset: 0; z-index: 30; width: 100%; height: 100%; pointer-events: none; }
+
+/* A goal achieved */
+.celebrate {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  outline: none;
+  background: rgba(4, 6, 20, 0.94);
+  color: #FFF;
+  animation: fade-in 140ms ease-out;
+  transition: opacity 220ms ease;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.celebrate.is-leaving { opacity: 0; pointer-events: none; }
+.celebrate canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.celebrate-text {
+  position: absolute;
+  inset: 44% var(--gutter) auto;
+  display: grid;
+  gap: 0.6rem;
+  transform: translateY(-50%);
+  text-align: center;
+  font-family: var(--display);
+  font-weight: 600;
+  text-shadow: 0 0 14px #1A0F4D, 0 0 4px #1A0F4D;
+}
+.celebrate-text p { margin: 0; animation: slam 420ms 300ms cubic-bezier(0.15, 1.1, 0.3, 1) both; }
+.celebrate-title { font-size: clamp(2.25rem, 11.5vw, 3.25rem); line-height: 1; }
+.celebrate-text .celebrate-name {
+  animation-delay: 480ms;
+  font-size: 1.25rem;
+  line-height: 1.3;
+  color: #DCD2FF;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+}
+@keyframes slam {
+  from { opacity: 0; transform: scale(1.9); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes fade-in { from { opacity: 0; } }
 
 /* Accessibility */
 :focus-visible { outline: 2px solid var(--gloss-ink); outline-offset: 2px; border-radius: 0.25rem; }

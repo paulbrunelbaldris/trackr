@@ -1,304 +1,543 @@
-// Habits: a network of neurons. Each area (Sport, Wellbeing, …) is a neuron linked to the
-// centre; tapping one zooms the camera onto it and its habits grow out as smaller neurons.
-// Routes: #/habits (whole network), #/habits/<area> (zoomed in), #/habits/<area>/<habit>.
-// Only the structure exists for now: each habit opens a placeholder screen.
+// Habits: a skill tree. Each area (Sport, Wellbeing, …) is a crystal linked to the core in the
+// centre; tapping one throws the camera at it and its habits shoot out as diamonds; tapping a
+// habit dives through it into its own window.
+// Routes: #/habits (whole tree), #/habits/<area> (zoomed in), #/habits/<area>/<habit>.
+// The three are one scene that stays on screen: changing route only moves the camera.
+// The tree is painted on a canvas; invisible buttons on top take the taps (and VoiceOver).
 import { el, svg } from "../../js/ui.js";
+import { COLORS, Scene, clamp01, crystal, ease, glow, lerp, reduceMotion, seal, span } from "../../js/fx.js";
 import { AREAS, findArea, findHabit } from "./structure.js";
 
-// The drawing lives in its own coordinate space ("world units"), centred on 0,0.
-const CORE_R = 22;
-const HUB_R = 44;
-const SUB_R = 28;
-const SUB_DIST = 150;               // from an area to its habits
-const RING = { rx: 200, ry: 350 };  // where the areas sit around the centre (portrait phone)
-const NUDGE = [[-6, -10], [10, 24], [-14, 8], [8, -18], [16, 4], [-10, 16]]; // keeps it organic
-const ZOOM_MS = 620;
+// The tree has its own coordinates ("world units"), with the core at 0,0.
+const CORE_R = 30;
+const HUB_R = 46;
+const SUB_R = 43;
+const SUB_DIST = 168;               // from an area to its habits
+const RING = { rx: 196, ry: 320 };  // where the areas sit around the core (portrait phone)
+const DIVE_ZOOM = 9;                // how far the camera goes through a habit
 
-const reduceMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+// Timings in ms
+const WAKE = 900;    // the first time the tree appears
+const RETURN = 320;  // the next times
+const ZOOM = 650;
+const ZOOM_OUT = 420;
+const CHARGE = 270;  // a habit gathers energy…
+const IMPACT = 60;   // …everything stops for an instant…
+const DIVE = 560;    // …and the camera goes through it
+const RISE = 350;    // back out of a habit
 
-let current = null; // the network on screen: { node, focus(areaId) }
+let current = null;    // the scene on screen
+let wokenUp = false;   // the full wake-up plays once per launch of the app
 
 export function renderHabits(root, areaId = null) {
   if (areaId && !findArea(areaId)) { location.replace("#/habits"); return; }
-  // Moving between the whole network and an area only moves the camera.
-  if (current && root.contains(current.node)) { current.focus(areaId); return; }
-  current = buildNetwork(root, areaId);
+  show(root, areaId, null);
 }
 
 export function renderHabit(root, areaId, habitId) {
   const area = findArea(areaId);
   const habit = findHabit(area, habitId);
   if (!habit) { location.replace(area ? `#/habits/${area.id}` : "#/habits"); return; }
-  root.replaceChildren(
-    el("a", { class: "back-link", href: `#/habits/${area.id}` }, area.name),
-    el("h1", { class: "page-title habit-title", "data-area": area.id }, habit.label || habit.name),
-    el("p", { class: "notice" },
-      habit.note || "Coming soon. What happens when you open this habit is still to be designed."),
-  );
+  if (habit.href) { location.replace(habit.href); return; }
+  show(root, areaId, habitId);
+}
+
+function show(root, areaId, habitId) {
+  if (current && root.contains(current.node)) current.go(areaId, habitId);
+  else current = buildTree(root, areaId, habitId);
 }
 
 // ---- Layout -------------------------------------------------------------------------------
 
 function layout() {
   return AREAS.map((area, i) => {
-    const angle = ((-135 + (i * 360) / AREAS.length) * Math.PI) / 180;
-    const [nx, ny] = NUDGE[i % NUDGE.length];
-    const x = Math.cos(angle) * RING.rx + nx;
-    const y = Math.sin(angle) * RING.ry + ny;
-    // Habits fan out on the far side of the area, away from the centre.
-    const outward = Math.atan2(y, x);
+    const angle = -Math.PI / 2 + (i * Math.PI * 2) / AREAS.length;
+    const x = Math.cos(angle) * RING.rx;
+    const y = Math.sin(angle) * RING.ry;
+    // Habits always fan out above their area (its name is below), so every area looks the
+    // same once opened.
+    const up = -Math.PI / 2;
     const n = area.habits.length;
-    const spread = n > 1 ? (Math.min(200, 60 + 40 * (n - 1)) * Math.PI) / 180 : 0;
+    const spread = n > 1 ? (Math.min(200, 56 + 32 * (n - 1)) * Math.PI) / 180 : 0;
     const subs = area.habits.map((habit, j) => {
-      const a = outward - spread / 2 + (n > 1 ? (spread * j) / (n - 1) : 0);
+      const a = up - spread / 2 + (n > 1 ? (spread * j) / (n - 1) : 0);
       return { habit, x: x + Math.cos(a) * SUB_DIST, y: y + Math.sin(a) * SUB_DIST };
     });
-    return { area, x, y, subs };
+    return { area, x, y, subs, open: 0 };
   });
 }
 
-// A gently bent line from (x1,y1) to (x2,y2), like an axon rather than a ruler line.
-function curve(x1, y1, x2, y2, bend) {
-  const dx = x2 - x1;
-  const dy = y2 - y1;
-  const len = Math.hypot(dx, dy) || 1;
-  const px = (-dy / len) * bend;
-  const py = (dx / len) * bend;
-  const c1 = [x1 + dx / 3 + px, y1 + dy / 3 + py];
-  const c2 = [x1 + (2 * dx) / 3 - px, y1 + (2 * dy) / 3 - py];
-  const f = (v) => v.toFixed(1);
-  return `M${f(x1)} ${f(y1)}C${f(c1[0])} ${f(c1[1])} ${f(c2[0])} ${f(c2[1])} ${f(x2)} ${f(y2)}`;
+function boxAround(points, padX, padTop, padBottom) {
+  const xs = points.map((p) => p.x);
+  const ys = points.map((p) => p.y);
+  const x = Math.min(...xs) - padX;
+  const y = Math.min(...ys) - padTop;
+  return { x, y, w: Math.max(...xs) + padX - x, h: Math.max(...ys) + padBottom - y };
 }
 
-// Faint far-away neurons for texture, always in the same place.
-function backgroundField(nodes) {
-  let seed = 7;
-  const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  const dots = [];
-  const links = [];
-  for (let i = 0; i < 26; i++) {
-    const x = (rand() * 2 - 1) * 520;
-    const y = (rand() * 2 - 1) * 640;
-    // Keep clear of the real neurons and their habits.
-    if (nodes.some((p) => Math.hypot(p.x - x, p.y - y) < p.r + 45)) continue;
-    dots.push(svg("circle", { cx: x.toFixed(1), cy: y.toFixed(1), r: (2.5 + rand() * 3).toFixed(1) }));
-    const near = nodes.filter((p) => p.r === HUB_R && Math.hypot(p.x - x, p.y - y) < 250)[0];
-    if (near) links.push(svg("path", { d: curve(x, y, near.x, near.y, 14) }));
-  }
-  return svg("g", { class: "field", "aria-hidden": "true" }, ...links, ...dots);
-}
+// ---- The scene ----------------------------------------------------------------------------
 
-// ---- Drawing ------------------------------------------------------------------------------
-
-function buildNetwork(root, initialArea) {
+function buildTree(root, firstArea, firstHabit) {
   const nodes = layout();
+  const still = reduceMotion();
+
+  const back = el("button", { class: "tree-back", type: "button" },
+    svg("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" }, svg("path", { d: "M15 5l-7 7 7 7" })));
   const title = el("h1", { class: "page-title" });
-  const back = el("button", { class: "neural-back", type: "button" }, "All areas");
-  const stage = el("div", { class: "neural-stage" }, back);
+  const header = el("header", { class: "tree-header" }, back, title);
+  const canvas = el("canvas", { class: "tree-canvas", "aria-hidden": "true" });
+  const taps = el("div", { class: "tree-taps" });
+  const stage = el("div", { class: "tree" }, canvas, taps, header);
+  root.replaceChildren(stage);
 
-  const axons = svg("g", { class: "axons", "aria-hidden": "true" });
-  const pulses = svg("g", { class: "pulses", "aria-hidden": "true" });
-  const subLayer = svg("g", { class: "subs" });
-  const hubLayer = svg("g", { class: "hubs" });
-  const core = svg("g", { class: "core", "aria-hidden": "true" },
-    svg("circle", { class: "n-halo", r: CORE_R * 1.7 }),
-    svg("circle", { class: "n-body", r: CORE_R }),
-    label(0, CORE_R, "You", "n-label n-label--core"));
+  let focusId = null;  // area on screen
+  let inside = null;   // habit whose window is open
+  let panel = null;    // that window
+  const cam = { x: 0, y: 0, s: 1 };
+  const view = { cx: 0, cy: 0, w: 0, h: 0 }; // the free space between the title and the tab bar
+  let wake = 1;        // 0: dark, 1: the whole tree is lit
+  let dim = 0;         // how much the other areas have stepped back
+  let dive = 0;        // 0: looking at the tree, 1: inside a habit
+  let diveAt = { x: 0, y: 0 };
+  let aura = COLORS.system;
+  let charge = 0;      // glow of the habit gathering energy
+  let squash = 1;      // the tapped area gives way for an instant
+  let flash = 0;
 
-  const points = [{ x: 0, y: 0, r: CORE_R }];
-  const hubs = [];
-  const subs = [];
-  const links = [];
-  const motion = !reduceMotion();
+  const byId = (id) => nodes.find((n) => n.area.id === id);
 
-  nodes.forEach(({ area, x, y, subs: habitNodes }, i) => {
-    points.push({ x, y, r: HUB_R });
-    const len = Math.hypot(x, y);
-    const ux = x / len;
-    const uy = y / len;
-    const axonId = `axon-${area.id}`;
-    const axon = svg("path", {
-      id: axonId, class: "axon", "data-area": area.id,
-      d: curve(ux * CORE_R, uy * CORE_R, x - ux * HUB_R, y - uy * HUB_R, i % 2 ? 22 : -22),
+  // ---- Invisible buttons over the crystals ----
+  nodes.forEach((node) => {
+    node.button = el("button", {
+      class: "tree-tap", type: "button",
+      "aria-label": `${node.area.name}: ${node.area.habits.map((h) => h.name).join(", ")}`,
     });
-    axons.append(axon);
-    links.push(axon);
-
-    if (motion) {
-      // A slow signal travelling from the centre to the area, then a pause.
-      const delay = `${(i * 1.7).toFixed(1)}s`;
-      pulses.append(svg("circle", { class: "pulse", "data-area": area.id, r: 4, opacity: 0 },
-        svg("animateMotion", { dur: "7s", begin: delay, repeatCount: "indefinite",
-          keyPoints: "0;1;1", keyTimes: "0;0.3;1", calcMode: "linear" },
-          svg("mpath", { href: `#${axonId}` })),
-        svg("animate", { attributeName: "opacity", dur: "7s", begin: delay, repeatCount: "indefinite",
-          values: "0;0.9;0.9;0;0", keyTimes: "0;0.04;0.26;0.3;1" })));
-    }
-
-    const hub = svg("g", {
-      class: "hub", "data-area": area.id, role: "button", tabindex: "0",
-      "aria-label": `${area.name}: ${area.habits.map((h) => h.name).join(", ")}`,
-    },
-      svg("circle", { class: "n-hit", cx: x, cy: y, r: HUB_R + 26 }),
-      svg("circle", { class: "n-halo", cx: x, cy: y, r: HUB_R * 1.55 }),
-      svg("circle", { class: "n-body", cx: x, cy: y, r: HUB_R }),
-      svg("path", { class: "n-icon", d: area.icon,
-        transform: `translate(${(x - 12 * 1.5).toFixed(1)} ${(y - 12 * 1.5).toFixed(1)}) scale(1.5)` }),
-      label(x, y + HUB_R, area.name, "n-label n-label--hub"));
-    hub.addEventListener("click", (event) => { event.stopPropagation(); toggle(area.id); });
-    hub.addEventListener("keydown", (event) => {
-      if (event.key === "Enter" || event.key === " ") { event.preventDefault(); toggle(area.id); }
+    node.button.addEventListener("click", () => {
+      location.hash = focusId === node.area.id ? "#/habits" : `#/habits/${node.area.id}`;
     });
-    hubLayer.append(hub);
-    hubs.push(hub);
-
-    habitNodes.forEach((s) => {
-      points.push({ x: s.x, y: s.y, r: SUB_R });
-      const dx = s.x - x;
-      const dy = s.y - y;
-      const d = Math.hypot(dx, dy);
-      const dendrite = svg("path", {
-        class: "dendrite", "data-area": area.id, pathLength: "1",
-        d: curve(x + (dx / d) * HUB_R, y + (dy / d) * HUB_R, s.x - (dx / d) * SUB_R, s.y - (dy / d) * SUB_R, 10),
+    taps.append(node.button);
+    node.subs.forEach((sub) => {
+      sub.button = el("button", { class: "tree-tap", type: "button", "aria-label": sub.habit.label || sub.habit.name });
+      sub.button.addEventListener("click", () => {
+        // A habit that lives in another tab plays the same dive, then goes there.
+        if (sub.habit.href) plunge(node, sub, () => { location.hash = sub.habit.href; });
+        else location.hash = `#/habits/${node.area.id}/${sub.habit.id}`;
       });
-      axons.append(dendrite);
-      links.push(dendrite);
-      // Folded up next to its area until the area is opened.
-      const sub = svg("g", {
-        class: "sub", "data-area": area.id,
-        style: `--fold-x:${(-dx * 0.62).toFixed(1)}px;--fold-y:${(-dy * 0.62).toFixed(1)}px`,
-      },
-        svg("a", {
-          class: "sub-link", href: s.habit.href || `#/habits/${area.id}/${s.habit.id}`,
-          "aria-label": s.habit.label || s.habit.name,
-        },
-          svg("circle", { class: "n-hit", cx: s.x, cy: s.y, r: SUB_R + 22 }),
-          svg("circle", { class: "n-halo", cx: s.x, cy: s.y, r: SUB_R * 1.6 }),
-          svg("circle", { class: "n-ring", cx: s.x, cy: s.y, r: SUB_R }),
-          svg("circle", { class: "n-dot", cx: s.x, cy: s.y, r: 7 }),
-          label(s.x, s.y + SUB_R, s.habit.name, "n-label n-label--sub")));
-      sub.querySelector("a").addEventListener("click", (event) => event.stopPropagation());
-      subLayer.append(sub);
-      subs.push(sub);
+      taps.append(sub.button);
     });
   });
 
-  const drawing = svg("svg", {
-    class: "neural", preserveAspectRatio: "xMidYMid meet", role: "group", "aria-label": "Your habit areas",
-  }, backgroundField(points), axons, pulses, subLayer, core, hubLayer);
-  stage.append(drawing);
-  root.replaceChildren(el("header", { class: "habits-header" }, title), stage);
+  function placeButtons() {
+    const put = (button, on, x, y, r) => {
+      button.hidden = !on;
+      if (!on) return;
+      const target = focusId ? cameraFor(focusId) : cameraFor(null);
+      const half = Math.max(30, r * target.s + 8);
+      button.style.cssText = `left:${(view.cx + (x - target.x) * target.s - half).toFixed(1)}px;`
+        + `top:${(view.cy + (y - target.y) * target.s - half).toFixed(1)}px;`
+        + `width:${(half * 2).toFixed(1)}px;height:${(half * 2 + 24).toFixed(1)}px`; // + its name
+    };
+    nodes.forEach((node) => {
+      const mine = node.area.id === focusId;
+      put(node.button, !inside && (!focusId || mine), node.x, node.y, HUB_R);
+      node.subs.forEach((sub) => put(sub.button, !inside && mine, sub.x, sub.y, SUB_R));
+    });
+  }
 
   // ---- Camera ----
-  let focusId = null;
-  let viewBox = null;
-  let frame = 0;
-
-  function overviewBox() {
-    return boxAround(nodes.flatMap(({ x, y }) => [
-      { x: x - HUB_R - 50, y: y - HUB_R - 24 }, { x: x + HUB_R + 50, y: y + HUB_R + 64 },
-    ]), 0);
+  function cameraFor(areaId) {
+    const node = areaId && byId(areaId);
+    const box = node
+      ? boxAround([node, ...node.subs], 72, 66, 84)
+      : boxAround(nodes, 72, 60, 76);
+    const s = Math.min(view.w / box.w, view.h / box.h, 1.35);
+    return { x: box.x + box.w / 2, y: box.y + box.h / 2, s };
   }
 
-  function areaBox(id) {
-    const n = nodes.find((node) => node.area.id === id);
-    const corners = [
-      { x: n.x - HUB_R - 40, y: n.y - HUB_R - 30 }, { x: n.x + HUB_R + 40, y: n.y + HUB_R + 50 },
-      ...n.subs.flatMap((s) => [
-        { x: s.x - SUB_R - 62, y: s.y - SUB_R - 26 }, { x: s.x + SUB_R + 62, y: s.y + SUB_R + 52 },
-      ]),
-    ];
-    return boxAround(corners, 0, 320);
+  function resized(scene) {
+    const top = header.getBoundingClientRect().bottom + 4;
+    const bottom = (document.querySelector(".tabbar")?.getBoundingClientRect().top ?? scene.height) - 4;
+    view.w = scene.width;
+    view.h = Math.max(120, bottom - top);
+    view.cx = scene.width / 2;
+    view.cy = top + view.h / 2;
+    stage.style.setProperty("--tree-top", `${top}px`);
+    stage.style.setProperty("--tree-bottom", `${Math.max(0, scene.height - bottom)}px`);
+    if (!action) Object.assign(cam, cameraFor(focusId));
+    placeButtons();
   }
 
-  // Widen the box to the stage's shape, so world units per screen pixel are known exactly.
-  function fit(box) {
-    const { width, height } = drawing.getBoundingClientRect();
-    if (!width || !height) return box;
-    const aspect = width / height;
-    const cx = box.x + box.w / 2;
-    const cy = box.y + box.h / 2;
-    let { w, h } = box;
-    if (w / h < aspect) w = h * aspect; else h = w / aspect;
-    return { x: cx - w / 2, y: cy - h / 2, w, h };
+  // ---- Timeline: one movement at a time ----
+  // step(ms) paints the movement at that moment; its last moment is where everything rests.
+  // passThrough: a tap ends it and still counts (otherwise it only ends it).
+  // marks: [[ms, fn]] things that happen on the way. done runs at the end, also when skipped.
+  let action = null;
+  function play(length, step, { marks = [], done = null, passThrough = false } = {}) {
+    settle();
+    if (still) { step(length); done?.(); redraw(); return; }
+    action = { t: 0, length, step, marks: [...marks], done, passThrough };
+    step(0);
   }
-
-  function setView(box) {
-    viewBox = box;
-    drawing.setAttribute("viewBox", `${box.x.toFixed(2)} ${box.y.toFixed(2)} ${box.w.toFixed(2)} ${box.h.toFixed(2)}`);
-    // Labels keep the same size on screen whatever the zoom (see .n-label in styles.css).
-    const width = drawing.getBoundingClientRect().width || box.w;
-    drawing.style.setProperty("--u", (box.w / width).toFixed(4));
+  function settle() { // leave the movement under way at its end, without what came after it
+    if (!action) return;
+    const { step, length } = action;
+    action = null;
+    step(length);
+    charge = 0; flash = 0; squash = 1;
   }
-
-  function moveCamera(target) {
-    cancelAnimationFrame(frame);
-    if (!viewBox || reduceMotion()) { setView(target); return; }
-    const from = viewBox;
-    const start = performance.now();
-    const step = (now) => {
-      const t = Math.min(1, (now - start) / ZOOM_MS);
-      const e = t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
-      // Size changes geometrically, so zooming feels even all the way.
-      const w = from.w * (target.w / from.w) ** e;
-      const h = from.h * (target.h / from.h) ** e;
-      const cx = from.x + from.w / 2 + (target.x + target.w / 2 - from.x - from.w / 2) * e;
-      const cy = from.y + from.h / 2 + (target.y + target.h / 2 - from.y - from.h / 2) * e;
-      setView({ x: cx - w / 2, y: cy - h / 2, w, h });
-      if (t < 1) frame = requestAnimationFrame(step);
-    };
-    frame = requestAnimationFrame(step);
+  function skip() {
+    const { done } = action;
+    settle();
+    scene.clear();
+    scene.frozen = 0;
+    done?.();
   }
+  function advance(dt) {
+    if (!action) return;
+    const a = action;
+    a.t = Math.min(a.length, a.t + dt);
+    a.step(a.t);
+    while (a.marks.length && a.marks[0][0] <= a.t) a.marks.shift()[1]();
+    if (a.t >= a.length && action === a) { action = null; a.done?.(); }
+  }
+  const redraw = () => scene.render(0);
 
-  function focus(id, animate = true) {
-    focusId = id;
-    const area = id ? findArea(id) : null;
-    stage.classList.toggle("is-zoomed", Boolean(id));
-    drawing.classList.toggle("has-focus", Boolean(id));
-    hubs.forEach((hub) => hub.classList.toggle("is-focus", hub.dataset.area === id));
-    links.forEach((link) => link.classList.toggle("is-focus", link.dataset.area === id));
-    subs.forEach((sub) => {
-      const open = sub.dataset.area === id;
-      sub.classList.toggle("is-open", open);
-      const link = sub.querySelector("a");
-      if (open) { link.removeAttribute("tabindex"); sub.removeAttribute("aria-hidden"); }
-      else { link.setAttribute("tabindex", "-1"); sub.setAttribute("aria-hidden", "true"); }
+  // ---- Movements ----
+  function wakeUp() {
+    const first = !wokenUp && !focusId; // entering straight into an area is always quick
+    const length = first ? WAKE : RETURN;
+    wokenUp ||= first;
+    play(length, (t) => { wake = t / length; }, {
+      passThrough: true,
+      marks: first ? [[120, () => scene.wave(...onScreen(0, 0), { from: 8, to: 260, time: 900, width: 2 })]] : [],
     });
-    back.tabIndex = id ? 0 : -1;
-    title.textContent = area ? area.name : "Habits";
-    const box = fit(id ? areaBox(id) : overviewBox());
-    if (animate) moveCamera(box); else setView(box);
   }
 
-  function toggle(id) {
-    location.hash = focusId === id ? "#/habits" : `#/habits/${id}`;
+  function zoom(areaId) {
+    const from = { ...cam };
+    const to = cameraFor(areaId);
+    const opens = nodes.map((n) => n.open);
+    const dimFrom = dim;
+    const length = areaId ? ZOOM : ZOOM_OUT;
+    const lead = areaId ? 80 : 0; // the crystal gives way before the camera leaves
+    const node = areaId && byId(areaId);
+    if (node) aura = node.area.color;
+    play(length, (t) => {
+      const move = span(t, lead, length);
+      const e = areaId ? ease.launch(move) : ease.inOut(move);
+      cam.x = lerp(from.x, to.x, e);
+      cam.y = lerp(from.y, to.y, e);
+      cam.s = from.s * (to.s / from.s) ** e; // geometric, so the zoom feels even
+      dim = lerp(dimFrom, areaId ? 1 : 0, ease.out(move));
+      nodes.forEach((n, i) => {
+        n.open = lerp(opens[i], n === node ? 1 : 0, n === node ? span(t, lead + 40, length) : ease.out(move));
+      });
+      squash = areaId ? 1 - 0.16 * Math.sin(span(t, 0, 200) * Math.PI) : 1;
+    }, {
+      marks: node ? [[lead, () => {
+        const [x, y] = onScreen(node.x, node.y);
+        scene.wave(x, y, { from: HUB_R * cam.s, to: 300, color: node.area.color, width: 4 });
+        scene.burst(x, y, { count: 22, color: node.area.color });
+        scene.shake(0.4);
+      }]] : [],
+    });
   }
 
-  back.addEventListener("click", () => { location.hash = "#/habits"; });
-  // Tapping empty space while zoomed in goes back to the whole network.
-  drawing.addEventListener("click", () => { if (focusId) location.hash = "#/habits"; });
-  new ResizeObserver(() => {
-    cancelAnimationFrame(frame);
-    setView(fit(focusId ? areaBox(focusId) : overviewBox()));
-  }).observe(drawing);
+  // Through a habit. after() runs on the other side.
+  function plunge(node, sub, after) {
+    diveAt = sub;
+    aura = node.area.color;
+    const at = () => onScreen(sub.x, sub.y);
+    play(CHARGE + DIVE, (t) => {
+      const go = span(t, CHARGE, CHARGE + DIVE);
+      charge = t < CHARGE ? ease.in(t / CHARGE) : 1 - go;
+      flash = t < CHARGE ? 0 : (1 - go) ** 2 * 0.32;
+      dive = ease.inOut(go);
+    }, {
+      marks: [
+        [0, () => scene.gather(...at(), { time: CHARGE, color: aura })],
+        [CHARGE, () => {
+          const [x, y] = at();
+          scene.freeze(IMPACT);
+          scene.shake(0.8);
+          scene.wave(x, y, { from: 20, to: 620, time: 620, color: COLORS.ice, width: 7, sides: 4 });
+          scene.wave(x, y, { from: 10, to: 380, time: 760, color: aura, width: 4, sides: 4 });
+          scene.burst(x, y, { count: 54, speed: 1.1, size: 2.6, color: aura, life: 700 });
+        }],
+        // The window starts to open while the camera is still arriving.
+        ...(after ? [] : [[CHARGE + 250, () => openPanel(node, sub, true)]]),
+      ],
+      done: () => { dive = 1; if (after) after(); else if (!panel) openPanel(node, sub, false); },
+    });
+  }
 
-  focus(initialArea, false);
-  return { node: drawing, focus };
-}
+  function rise(then) {
+    closePanel(true);
+    const from = dive;
+    play(RISE, (t) => { dive = from * (1 - ease.inOut(t / RISE)); }, { done: then });
+  }
 
-function label(x, nodeBottom, text, cls) {
-  // dy in em follows the label's on-screen size, so the gap under the circle stays even.
-  return svg("text", { class: cls, x: x.toFixed(1), y: (nodeBottom + 4).toFixed(1), dy: "1em" }, text);
-}
+  // ---- A habit's own window ----
+  function openPanel(node, sub, animated) {
+    closePanel(false);
+    const { habit } = sub;
+    panel = el("section", { class: `habit-panel${animated ? " is-opening" : ""}`, style: `--area:${node.area.color}`, "aria-labelledby": "habit-name" },
+      el("div", { class: "sys-window habit-window" },
+        svg("svg", { class: "habit-emblem", viewBox: "0 0 100 100", "aria-hidden": "true" },
+          svg("path", { class: "emblem-edge", d: "M50 3l47 47-47 47L3 50z" }),
+          svg("path", { class: "emblem-face", d: "M50 14l36 36-36 36-36-36z" }),
+          svg("path", { class: "emblem-icon", d: habit.icon, transform: "translate(29 29) scale(1.75)" })),
+        el("h2", { class: "habit-name", id: "habit-name" }, habit.label || habit.name)));
+    stage.append(panel);
+  }
+  function closePanel(animated) {
+    const old = panel;
+    panel = null;
+    if (!old) return;
+    if (!animated || still) { old.remove(); return; }
+    old.classList.remove("is-opening");
+    old.classList.add("is-closing");
+    setTimeout(() => old.remove(), 200);
+  }
 
-function boxAround(corners, pad, minSize = 0) {
-  const xs = corners.map((c) => c.x);
-  const ys = corners.map((c) => c.y);
-  let x = Math.min(...xs) - pad;
-  let y = Math.min(...ys) - pad;
-  let w = Math.max(...xs) + pad - x;
-  let h = Math.max(...ys) + pad - y;
-  if (w < minSize) { x -= (minSize - w) / 2; w = minSize; }
-  if (h < minSize) { y -= (minSize - h) / 2; h = minSize; }
-  return { x, y, w, h };
+  // ---- Going from one place to another ----
+  function go(areaId, habitId, animated = true) {
+    const wasInside = inside;
+    if (areaId === focusId && habitId === (wasInside?.habit.id ?? null)) { settle(); closeStray(); return; }
+    settle();
+    const node = areaId ? byId(areaId) : null;
+    const sub = habitId ? node.subs.find((s) => s.habit.id === habitId) : null;
+    const sameArea = areaId === focusId;
+    focusId = areaId;
+    inside = sub;
+    title.textContent = node ? node.area.name : "Habits";
+    back.hidden = !node;
+    back.setAttribute("aria-label", sub ? `Back to ${node.area.name}` : "Back to all areas");
+    placeButtons();
+
+    if (sub && animated && sameArea && !wasInside) { plunge(node, sub, null); return; }
+    if (!sub && animated && wasInside) {
+      // Out of the habit; further out too if the whole tree was asked for.
+      rise(sameArea ? null : () => zoom(areaId));
+      return;
+    }
+    if (!sub && animated) { closeStray(); zoom(areaId); return; }
+    // No movement: straight there.
+    Object.assign(cam, cameraFor(areaId));
+    nodes.forEach((n) => { n.open = n === node ? 1 : 0; });
+    dim = node ? 1 : 0;
+    if (node) aura = node.area.color;
+    dive = sub ? 1 : 0;
+    if (sub) { diveAt = sub; openPanel(node, sub, false); } else closePanel(false);
+    redraw();
+  }
+  // A dive interrupted halfway (e.g. going back during it) must not leave us inside.
+  function closeStray() {
+    if (inside) return;
+    closePanel(false);
+    dive = 0;
+  }
+
+  back.addEventListener("click", () => {
+    location.hash = inside ? `#/habits/${focusId}` : "#/habits";
+  });
+  // A tap during a movement jumps to its end, wherever it lands.
+  stage.addEventListener("click", (event) => {
+    if (!action) return;
+    const { passThrough } = action;
+    skip();
+    if (passThrough) return;
+    event.stopPropagation();
+    event.preventDefault();
+  }, true);
+  // Tapping empty space goes back a step.
+  taps.addEventListener("click", (event) => {
+    if (event.target === taps && focusId && !inside) location.hash = "#/habits";
+  });
+
+  // ---- Painting ----
+  const shown = { x: 0, y: 0, s: 1 }; // the camera with the dive added
+  const onScreen = (x, y) => [view.cx + (x - shown.x) * shown.s, view.cy + (y - shown.y) * shown.s];
+
+  const stars = Array.from({ length: 80 }, () => ({
+    x: Math.random(), y: Math.random(), depth: 0.08 + Math.random() ** 2 * 0.5, phase: Math.random() * 6.3,
+  }));
+
+  function drawStars(ctx, scene) {
+    const { width: w, height: h } = scene;
+    // Inside the dive, stars stretch into lines coming out of the centre.
+    const rush = action && dive > 0 && dive < 1 ? Math.sin(dive * Math.PI) : 0;
+    ctx.lineCap = "round";
+    ctx.strokeStyle = COLORS.ice;
+    ctx.fillStyle = COLORS.ice;
+    for (const star of stars) {
+      const wrap = (v, size) => ((v % size) + size) % size;
+      const x = wrap(star.x * w - shown.x * star.depth * 0.9, w);
+      const y = wrap(star.y * h - shown.y * star.depth * 0.9 - scene.time * star.depth * 0.012, h);
+      const r = 0.5 + star.depth * 2.2;
+      ctx.globalAlpha = (0.2 + star.depth) * (0.72 + 0.28 * Math.sin(scene.time / 900 + star.phase)) * (0.3 + 0.7 * wake);
+      if (rush > 0.02) {
+        const k = rush * (0.25 + star.depth);
+        ctx.lineWidth = r;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + (x - view.cx) * k, y + (y - view.cy) * k);
+        ctx.stroke();
+      } else {
+        ctx.fillRect(x - r / 2, y - r / 2, r, r);
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // A line of energy from a to b, lit up to `reach`, with a signal travelling along it.
+  function drawLink(ctx, a, b, reach, opacity, color, signal) {
+    if (reach <= 0 || opacity <= 0.01) return;
+    const x = lerp(a[0], b[0], reach);
+    const y = lerp(a[1], b[1], reach);
+    ctx.globalAlpha = opacity * 0.22;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(x, y); ctx.stroke();
+    ctx.globalAlpha = opacity * 0.85;
+    ctx.lineWidth = 1.25;
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    if (reach < 1) glow(ctx, x, y, 22, COLORS.ice, opacity);
+    else if (signal >= 0 && signal <= 1) {
+      glow(ctx, lerp(a[0], b[0], signal), lerp(a[1], b[1], signal), 13, COLORS.ice, opacity * Math.sin(signal * Math.PI));
+    }
+  }
+
+  function drawName(ctx, text, x, y, opacity, size) {
+    if (opacity <= 0.01) return;
+    ctx.globalAlpha = opacity;
+    ctx.font = `600 ${size}px "Chakra Petch", sans-serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    ctx.lineJoin = "round";
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = COLORS.abyss;
+    ctx.strokeText(text, x, y);
+    ctx.fillStyle = "#E6F1FF";
+    ctx.fillText(text, x, y);
+    ctx.globalAlpha = 1;
+  }
+
+  function paint(scene, dt) {
+    advance(dt);
+    const { ctx } = scene;
+    const zoomed = cam.s * DIVE_ZOOM ** dive;
+    const centre = clamp01(dive * 2.2);
+    shown.s = zoomed;
+    shown.x = lerp(cam.x, diveAt.x, centre);
+    shown.y = lerp(cam.y, diveAt.y, centre);
+
+    ctx.save();
+    ctx.translate(...scene.shakeOffset());
+    drawStars(ctx, scene);
+
+    const tree = 1 - clamp01(dive * 1.5); // the tree is gone before the camera arrives
+    if (tree > 0) drawTree(ctx, scene, tree);
+
+    // Inside a habit: its seal turns slowly behind the window.
+    if (dive > 0.3) {
+      const e = span(dive, 0.3, 1);
+      const size = Math.min(view.w * 0.62, view.h * 0.46) * lerp(0.35, 1, ease.out(e));
+      glow(ctx, view.cx, view.cy, size * 1.5, aura, 0.34 * e);
+      seal(ctx, view.cx, view.cy, size, scene.time / 9000 + (1 - e) * 2, aura, 0.5 * e);
+    }
+
+    scene.drawEffects(dt);
+    if (flash > 0) {
+      ctx.globalCompositeOperation = "lighter";
+      ctx.globalAlpha = flash;
+      ctx.fillStyle = aura;
+      ctx.fillRect(-20, -20, scene.width + 40, scene.height + 40);
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = "source-over";
+      glow(ctx, ...onScreen(diveAt.x, diveAt.y), scene.height * 0.5, COLORS.ice, flash * 2.2);
+    }
+    ctx.restore();
+  }
+
+  function drawTree(ctx, scene, visible) {
+    const { time } = scene;
+    const core = onScreen(0, 0);
+    const others = visible * (1 - dim * 0.86);
+    const lit = ease.out(span(wake, 0, 0.35));
+    const sealR = 128 * shown.s;
+
+    glow(ctx, ...core, sealR * 1.5, COLORS.system, 0.3 * others * lit);
+    seal(ctx, ...core, sealR * lerp(0.5, 1, lit), time / 14000, COLORS.system, 0.5 * others * lit);
+
+    nodes.forEach((node, i) => {
+      const mine = node.area.id === focusId;
+      node.at = onScreen(node.x, node.y);
+      const share = mine ? visible : others;
+      const reach = ease.out(span(wake, 0.2 + i * 0.03, 0.6 + i * 0.03));
+      // Each link sends a signal now and then, one area after another.
+      const signal = ((time / 1100 + nodes.length - i) % (nodes.length * 1.2));
+      drawLink(ctx, core, node.at, reach, others * 0.9, COLORS.system, signal);
+      const open = clamp01(node.open);
+      if (open > 0) {
+        node.subs.forEach((sub, j) => {
+          // One habit after another, each going a little too far and settling.
+          const t = span(open, j * 0.1, 0.9 + j * 0.1 / node.subs.length);
+          const e = mine && action ? ease.back(t) : t;
+          sub.grow = e;
+          sub.at = onScreen(lerp(node.x, sub.x, e), lerp(node.y, sub.y, e));
+          drawLink(ctx, node.at, sub.at, clamp01(t * 1.6), share * clamp01(t * 2), node.area.color, (time / 1300 + j * 0.9) % 2.2);
+        });
+      }
+    });
+
+    // The core: a small bright diamond that beats.
+    const beat = 1 + 0.05 * Math.sin(time / 620);
+    const coreR = CORE_R * shown.s * beat * lit;
+    glow(ctx, ...core, coreR * 2.6, COLORS.ice, 0.75 * others * lit);
+    crystal(ctx, ...core, coreR, { sides: 4, icon: "M12 7l5 5-5 5-5-5z", opacity: others * lit });
+
+    nodes.forEach((node, i) => {
+      const mine = node.area.id === focusId;
+      const share = mine ? visible : others;
+      const born = span(wake, 0.5 + i * 0.05, 0.75 + i * 0.05);
+      const r = HUB_R * shown.s * (born < 1 ? ease.back(born) : 1) * (mine ? squash : 1);
+      if (r <= 0) return;
+      const [x, y] = node.at;
+      const breathe = 0.85 + 0.15 * Math.sin(time / 1100 + i * 1.3);
+      glow(ctx, x, y, r * 2.1, COLORS.system, 0.3 * share * breathe);
+      if (mine) glow(ctx, x, y, r * 3.2, node.area.color, 0.6 * visible * dim * breathe);
+      crystal(ctx, x, y, r, { sides: 6, icon: node.area.icon, opacity: share * born });
+      // While the tree wakes up, each crystal lights up as the energy reaches it.
+      if (born > 0 && born < 1) glow(ctx, x, y, r * 2.4, COLORS.ice, 1 - born);
+      drawName(ctx, node.area.name, x, y + HUB_R * shown.s + 8, share * born * (mine ? 1 : 1 - dim), 16);
+
+      if (node.open <= 0) return;
+      node.subs.forEach((sub) => {
+        if (sub.grow <= 0.02) return;
+        const [sx, sy] = sub.at;
+        const diving = sub === diveAt && (charge > 0 || dive > 0);
+        const squeeze = diving ? 1 - 0.18 * charge * (dive > 0 ? 0 : 1) : 1;
+        const subR = Math.max(0, SUB_R * shown.s * sub.grow * squeeze);
+        glow(ctx, sx, sy, subR * 2.2, node.area.color, 0.45 * share * breathe);
+        crystal(ctx, sx, sy, subR, { sides: 4, icon: sub.habit.icon, opacity: share * clamp01(sub.grow) });
+        if (diving) glow(ctx, sx, sy, subR * (1.6 + charge * 1.6), COLORS.ice, charge * visible);
+        drawName(ctx, sub.habit.name, sx, sy + SUB_R * shown.s + 6, share * clamp01(sub.grow * 2 - 1) * (diving ? 1 - charge : 1), 16);
+      });
+    });
+  }
+
+  const scene = new Scene(canvas, { draw: paint, resized });
+  go(firstArea, firstHabit, false);
+  title.textContent ||= "Habits";
+  back.hidden = !firstArea;
+  if (still) {
+    // No loop: a still picture, redrawn once the lettering has loaded.
+    document.fonts?.load('600 16px "Chakra Petch"').then(redraw, () => {});
+  } else {
+    scene.start();
+    if (!firstHabit) wakeUp();
+  }
+  return { node: stage, go };
 }

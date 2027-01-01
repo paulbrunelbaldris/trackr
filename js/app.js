@@ -11,6 +11,7 @@ import { renderGoal, renderTasks } from "../features/tasks/view.js";
 import { isValidDate, lastView, renderCalendar } from "../features/calendar/view.js";
 
 const view = document.getElementById("view");
+const SYSTEM_BACKGROUND = "#060B1A"; // as --paper in [data-world="system"]
 
 const routes = [
   { pattern: /^#\/today$/, tab: "today", needsData: true, render: (root) => renderToday(root) },
@@ -57,6 +58,13 @@ function setActiveTab(tab) {
   document.querySelectorAll(".tab").forEach((link) => {
     if (link.dataset.tab === tab) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
+  });
+  // Habits and Tasks live in the "System" world: dark and blue, whatever the iPhone's mode.
+  const system = tab === "habits" || tab === "tasks";
+  if (system) document.body.dataset.world = "system"; else delete document.body.dataset.world;
+  document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => {
+    meta.dataset.own ||= meta.content;
+    meta.content = system ? SYSTEM_BACKGROUND : meta.dataset.own;
   });
 }
 
