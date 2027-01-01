@@ -3,7 +3,7 @@
 import { getJSON } from "../../js/data.js";
 import { el, formatDay, todayISO } from "../../js/ui.js";
 
-const SECTIONS = ["Markets", "Economy", "Artificial Intelligence", "Mergers & Acquisitions", "Private Capital"];
+const SECTIONS = ["Markets", "Economy", "Artificial Intelligence", "Mergers & Acquisitions", "Private Capital", "World"];
 
 export const loadIndex = () => getJSON("newsletter/index.json");
 export const loadDay = (date) => getJSON(`newsletter/${date}.json`);
