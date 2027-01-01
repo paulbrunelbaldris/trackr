@@ -7,7 +7,7 @@
 // will join them in allEvents() once the Outlook calendar is connected.
 // To-dos and goals with a day (from Tasks) appear only in the Agenda, never in the hour grid.
 import { el, formatDay, svg, todayISO } from "../../js/ui.js";
-import { fab, openSheet } from "../../js/sheet.js";
+import { openSheet } from "../../js/sheet.js";
 import * as tasks from "../tasks/store.js";
 import * as store from "./store.js";
 
@@ -184,9 +184,9 @@ export function renderCalendar(root, view, date, { keepScroll = false } = {}) {
     if (inView) redraw(); else location.hash = href(view, day);
   }
 
-  const add = fab("Add an event", () => addAt(current, null));
+  // No + button: an event is added by tapping an empty hour in Day or 3 days.
   const scrollY = window.scrollY;
-  root.replaceChildren(head, content, add);
+  root.replaceChildren(head, content);
 
   // After the app shell's own scroll to the top: open the hours at now (today) or 7:00,
   // or the agenda at the chosen day.
