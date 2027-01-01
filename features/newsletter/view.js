@@ -1,4 +1,5 @@
-// The newsletter recap feature: Today, one day from the archive, and the archive list.
+// The newsletter recap feature: the latest recap (News tab), with past recaps folded away at its foot,
+// and one past day.
 // Text from the data is always inserted with textContent, never as HTML.
 import { getJSON } from "../../js/data.js";
 import { el, formatDay, todayISO } from "../../js/ui.js";
@@ -8,8 +9,9 @@ const SECTIONS = ["Markets", "Economy", "Artificial Intelligence", "Mergers & Ac
 export const loadIndex = () => getJSON("newsletter/index.json");
 export const loadDay = (date) => getJSON(`newsletter/${date}.json`);
 
-// Today: the newest recap, with a note when it is not from today.
-export async function renderToday(root) {
+// The newest recap, with a note when it is not from today. Past recaps wait, folded, below the stories;
+// showPast opens them and scrolls there (used when coming back from a past day).
+export async function renderToday(root, { showPast = false } = {}) {
   const index = await loadIndex();
   if (!index.length) {
     root.replaceChildren(
@@ -24,6 +26,11 @@ export async function renderToday(root) {
     ? null
     : `No new newsletters today. This is the latest recap, from ${formatDay(latest.date, { weekday: true })}.`;
   renderDay(root, record, note);
+  const past = pastRecaps(index.slice(1), showPast);
+  if (past) {
+    root.append(past);
+    if (showPast) requestAnimationFrame(() => past.scrollIntoView({ block: "start" }));
+  }
 }
 
 export async function renderArchivedDay(root, date) {
@@ -42,7 +49,7 @@ function renderDay(root, record, note, withBackLink = false) {
     expand.textContent = open ? "Collapse all" : "Expand all";
   });
 
-  if (withBackLink) children.push(el("a", { class: "back-link", href: "#/archive" }, "Archive"));
+  if (withBackLink) children.push(el("a", { class: "back-link", href: "#/today/past" }, "Past recaps"));
   children.push(
     el("h1", { class: "page-title" }, formatDay(record.date, { weekday: true })),
     el("div", { class: "meta-row" },
@@ -107,20 +114,20 @@ function chevron() {
   return svg;
 }
 
-export async function renderArchive(root) {
-  const index = await loadIndex();
-  const rows = index.map((day) =>
+// The earlier recaps, closed by default so the latest recap stays the whole page.
+function pastRecaps(days, open) {
+  if (!days.length) return null;
+  const rows = days.map((day) =>
     el("li", {},
       el("a", { class: "archive-row", href: `#/day/${day.date}` },
         el("span", { class: "archive-date" }, formatDay(day.date, { weekday: true })),
         el("span", { class: "archive-meta" },
           `${day.stories} ${day.stories === 1 ? "story" : "stories"}, ${day.minutes} min`))));
-  root.replaceChildren(
-    el("h1", { class: "page-title" }, "Archive"),
-    rows.length
-      ? el("ul", { class: "archive-list" }, ...rows)
-      : el("p", { class: "lede" }, "Past recaps will be listed here."),
-  );
+  return el("details", { class: "past-recaps", open: open ? "" : null },
+    el("summary", {},
+      el("span", {}, `Past recaps · ${days.length}`),
+      chevron()),
+    el("ul", { class: "archive-list" }, ...rows));
 }
 
 function readingMinutes(stories) {

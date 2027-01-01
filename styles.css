@@ -225,8 +225,25 @@ body {
   color: var(--ink-soft);
 }
 
-/* Archive */
-.archive-list { list-style: none; margin: 1.5rem 0 0; padding: 0; }
+/* Past recaps, folded at the foot of the latest recap */
+.past-recaps { margin-top: 3.5rem; scroll-margin-top: calc(env(safe-area-inset-top) + 1rem); }
+.past-recaps summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 2.75rem;
+  color: var(--ink-soft);
+  font-weight: 700;
+  cursor: pointer;
+  list-style: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.past-recaps summary::-webkit-details-marker { display: none; }
+.past-recaps summary .chevron { margin-top: 0; }
+.past-recaps[open] .chevron { transform: rotate(180deg); }
+.past-recaps[open] .archive-list { animation: reveal 180ms ease-out; }
+.archive-list { list-style: none; margin: 0.5rem 0 0; padding: 0; }
 .archive-row {
   display: flex;
   justify-content: space-between;
