@@ -36,6 +36,7 @@
   --wellbeing: #2B6A58;
   --reading: #2F5F9E;
   --music: #7B4FA2;
+  --supplements: #A8741A;
 
   --sans: "Atkinson Hyperlegible", system-ui, -apple-system, sans-serif;
   --serif: "Literata", Georgia, serif;
@@ -64,6 +65,7 @@
     --wellbeing: #8FD1BC;
     --reading: #8EB5EC;
     --music: #C4A3E8;
+    --supplements: #E3B662;
   }
 }
 
@@ -292,6 +294,7 @@ body {
 [data-area="wellbeing"] { --area: var(--wellbeing); }
 [data-area="reading"] { --area: var(--reading); }
 [data-area="music"] { --area: var(--music); }
+[data-area="supplements"] { --area: var(--supplements); }
 
 .neural-stage {
   position: relative;

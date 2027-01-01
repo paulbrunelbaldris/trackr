@@ -40,6 +40,15 @@ export const AREAS = [
       { id: "guitar", name: "Guitar" },
     ],
   },
+  {
+    id: "supplements",
+    name: "Supplements",
+    icon: "M10.3 18.3l8-8a3.3 3.3 0 0 0-4.6-4.6l-8 8a3.3 3.3 0 0 0 4.6 4.6zM9.7 9.7l4.6 4.6",
+    habits: [
+      { id: "vitamin-d", name: "Vitamin D" },
+      { id: "creatine", name: "Creatine" },
+    ],
+  },
 ];
 
 export const findArea = (id) => AREAS.find((area) => area.id === id);
