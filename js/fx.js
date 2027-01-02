@@ -5,7 +5,7 @@
 
 export const reduceMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-export const COLORS = { abyss: "#060B1A", system: "#4DA8FF", ice: "#CFEAFF", violet: "#8B6CFF" };
+export const COLORS = { abyss: "#060B1A", system: "#4DA8FF", ice: "#CFEAFF", violet: "#8B6CFF", gold: "#FFC83D" };
 
 const TAU = Math.PI * 2;
 const MAX_DPR = 2;      // sharper than this costs a lot and can't be seen in motion
@@ -81,11 +81,14 @@ export function shape(ctx, x, y, r, sides) {
   ctx.closePath();
 }
 
-// A cut crystal with an icon engraved (icon: a 24×24 stroke path).
+// A cut crystal with an icon engraved (icon: a 24×24 stroke path), blue or gold.
+const BLUE = { shade: "#0C2050", light: "#5AA9F5", face: ["#173A80", "#081433"], edge: COLORS.ice, icon: "#F2F9FF" };
+const GOLD = { shade: "#7A4300", light: "#FFE58F", face: ["#B87708", "#5C3200"], edge: "#FFEDB0", icon: "#FFF6D8" };
 const CRYSTAL_R = 108;
-export function crystal(ctx, x, y, r, { sides, icon, opacity = 1 }) {
+export function crystal(ctx, x, y, r, { sides, icon, opacity = 1, gold = false }) {
   if (opacity <= 0.004) return;
-  const picture = sprite(`crystal${sides}${icon}`, 256, (c) => {
+  const tone = gold ? GOLD : BLUE;
+  const picture = sprite(`crystal${gold ? "G" : "B"}${sides}${icon}`, 256, (c) => {
     const corner = (i, radius) => {
       const a = -Math.PI / 2 + (i * TAU) / sides;
       return [Math.cos(a) * radius, Math.sin(a) * radius];
@@ -101,29 +104,29 @@ export function crystal(ctx, x, y, r, { sides, icon, opacity = 1 }) {
       c.lineTo(...corner(i + 1, inner));
       c.lineTo(...corner(i, inner));
       c.closePath();
-      c.fillStyle = mix("#0C2050", "#5AA9F5", light ** 1.6);
+      c.fillStyle = mix(tone.shade, tone.light, light ** 1.6);
       c.fill();
     }
     shape(c, 0, 0, inner, sides);
     const face = c.createLinearGradient(0, -inner, 0, inner);
-    face.addColorStop(0, "#173A80");
-    face.addColorStop(1, "#081433");
+    face.addColorStop(0, tone.face[0]);
+    face.addColorStop(1, tone.face[1]);
     c.fillStyle = face;
     c.fill();
     c.lineJoin = "round";
     c.lineWidth = 2;
-    c.strokeStyle = alpha(COLORS.ice, 0.55);
+    c.strokeStyle = alpha(tone.edge, 0.55);
     c.stroke();
     shape(c, 0, 0, CRYSTAL_R, sides);
     c.lineWidth = 3;
-    c.strokeStyle = COLORS.ice;
+    c.strokeStyle = tone.edge;
     c.stroke();
     const k = sides === 4 ? 3.8 : 4;
     c.scale(k, k);
     c.translate(-12, -12);
     c.lineCap = "round";
     c.lineWidth = 1.5;
-    c.strokeStyle = "#F2F9FF";
+    c.strokeStyle = tone.icon;
     c.stroke(new Path2D(icon));
   });
   const half = (r * 128) / CRYSTAL_R;

@@ -875,7 +875,7 @@ body {
 
 /* ---- The System: Habits and Tasks --------------------------------------------------------
    Same pieces as the rest of the app with other values, plus cut corners, crystals and light.
-   Violet (--feat) is kept for achieved goals. The canvas colours are in js/fx.js. */
+   Violet (--feat) is kept for achieved goals, gold (--gold) for habits done. The canvas colours are in js/fx.js. */
 [data-world="system"] {
   color-scheme: dark;
   --paper: #060B1A;
@@ -888,6 +888,7 @@ body {
   --sport: #FF7B72;
   --ice: #CFEAFF;
   --feat: #8B6CFF;
+  --gold: #FFC83D;
   --tabbar: rgba(6, 11, 26, 0.94);
   --display: "Chakra Petch", "Atkinson Hyperlegible", system-ui, sans-serif;
 }
@@ -974,10 +975,11 @@ body {
 .emblem-icon { fill: none; stroke: #F2F9FF; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
 .habit-name { margin: 0; font-family: var(--display); font-weight: 600; font-size: 2.125rem; line-height: 1.1; text-align: center; text-wrap: balance; }
 
-/* Done today: the emblem lights up */
+/* Done today: the emblem turns to gold */
 .emblem-edge, .emblem-face { transition: fill 260ms ease, stroke-width 260ms ease; }
-.habit-panel.is-done .emblem-edge { stroke-width: 3; }
-.habit-panel.is-done .emblem-face { fill: color-mix(in srgb, var(--area) 62%, #0A1634); }
+.habit-panel.is-done .emblem-edge { stroke: var(--gold); stroke-width: 3; }
+.habit-panel.is-done .emblem-face { fill: #9A6204; stroke: #FFEDB0; }
+.habit-panel.is-done .emblem-icon { stroke: #FFF6D8; }
 .habit-panel.is-done .habit-emblem { animation: emblem-lit 460ms cubic-bezier(0.2, 1.3, 0.4, 1); }
 @keyframes emblem-lit { 0% { transform: scale(0.84); } 40% { transform: scale(1.14); } }
 
@@ -1003,12 +1005,11 @@ button.week-day:not(:disabled) { cursor: pointer; }
 .week-day.is-today { color: var(--ink); background: color-mix(in srgb, var(--area) 16%, transparent); }
 .week-gem { width: 0.95rem; height: 0.95rem; border: 1.5px solid var(--area); transform: rotate(45deg); transition: background 160ms ease; }
 .week-day:disabled .week-gem { border-color: var(--ink-soft); opacity: 0.4; }
-.week-day[aria-pressed="true"] .week-gem { background: var(--area); }
+.week-day[aria-pressed="true"] .week-gem { border-color: var(--gold); background: var(--gold); }
 
 .habit-actions { display: grid; gap: 0.6rem; width: 100%; }
 .habit-actions .button { width: 100%; margin: 0; justify-content: center; text-align: center; }
-[data-world="system"] .habit-mark.is-done { background: color-mix(in srgb, var(--area) 20%, #0A1634); color: var(--ink); }
-.habit-mark.is-done::before { content: "✓" / ""; margin-right: 0.5rem; color: var(--area); }
+[data-world="system"] .habit-mark.is-done { background: color-mix(in srgb, var(--gold) 20%, #0A1634); color: var(--gold); }
 [data-world="system"] .habit-link.button { background: none; color: var(--gloss-ink); }
 [data-world="system"] .habit-actions .button:focus-visible { outline-color: var(--ice); }
 .habit-next { margin: 0; color: var(--ink-soft); font-family: var(--display); font-weight: 600; text-align: center; }

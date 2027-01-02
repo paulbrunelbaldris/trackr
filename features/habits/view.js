@@ -5,7 +5,7 @@
 // The three are one scene that stays on screen: changing route only moves the camera.
 // The tree is painted on a canvas; invisible buttons on top take the taps (and VoiceOver).
 import { el, formatDay, svg, todayISO } from "../../js/ui.js";
-import { COLORS, Scene, clamp01, crystal, ease, glow, lerp, reduceMotion, seal, shape, span, sparksAt } from "../../js/fx.js";
+import { COLORS, Scene, clamp01, crystal, ease, glow, lerp, reduceMotion, seal, span, sparksAt } from "../../js/fx.js";
 import { AREAS, findArea, findHabit } from "./structure.js";
 import * as store from "./store.js";
 
@@ -26,6 +26,8 @@ const CHARGE = 270;  // a habit gathers energy…
 const IMPACT = 60;   // …everything stops for an instant…
 const DIVE = 560;    // …and the camera goes through it
 const RISE = 350;    // back out of a habit
+const GILD = 620;    // a habit done today turns to gold, and its line to the area with it…
+const GILD_AREA = 1200; // …then the area, once all its habits are, and its line to the core
 
 let current = null;    // the scene on screen
 let wokenUp = false;   // the full wake-up plays once per launch of the app
@@ -70,7 +72,7 @@ function layout() {
       const a = up - spread / 2 + (n > 1 ? (spread * j) / (n - 1) : 0);
       return { habit, x: x + Math.cos(a) * SUB_DIST, y: y + Math.sin(a) * SUB_DIST };
     });
-    return { area, x, y, subs, open: 0, done: false };
+    return { area, x, y, subs, open: 0, done: false, gold: 0 }; // gold: 0 blue, 1 all gold
   });
 }
 
@@ -144,9 +146,51 @@ function buildTree(root, firstArea, firstHabit) {
       });
       const due = node.subs.filter((sub) => sub.habit.days && !sub.off);
       node.done = due.length > 0 && due.every((sub) => sub.done);
+      // Turning to gold waits until the tree is on screen (gild); going back to blue doesn't.
+      for (const item of [node, ...node.subs]) {
+        if (!item.done) item.gold = 0;
+        else if (still) item.gold = 1;
+      }
       node.button.setAttribute("aria-label",
         `${node.area.name}: ${node.area.habits.map((h) => h.name).join(", ")}${node.done ? ". All done today" : ""}`);
     });
+  }
+
+  // Habits just done turn to gold, one movement after another: the habit, its line to the area,
+  // the area once all of today's are done, and its line to the core. It never blocks a tap.
+  function gild(dt) {
+    if (!dt || action || dive > 0) return;
+    for (const node of nodes) {
+      const mine = node.area.id === focusId;
+      for (const sub of node.subs) {
+        if (!sub.done || sub.gold >= 1) continue;
+        if (sub.gold === 0 && mine) {
+          const [x, y] = onScreen(sub.x, sub.y);
+          scene.wave(x, y, { from: 20, to: 150, time: 620, color: COLORS.gold, width: 4, sides: 4 });
+          scene.burst(x, y, { count: 30, speed: 0.5, color: COLORS.gold, life: 700 });
+        }
+        sub.gold = Math.min(1, sub.gold + dt / GILD);
+      }
+      if (!node.done || node.gold >= 1 || node.subs.some((sub) => sub.done && sub.gold < 1)) continue;
+      if (node.gold === 0) {
+        const [x, y] = onScreen(node.x, node.y);
+        scene.wave(x, y, { from: HUB_R * cam.s, to: 340, time: 800, color: COLORS.gold, width: 6 });
+        scene.wave(x, y, { from: 10, to: 200, time: 950, color: COLORS.ice, width: 3 });
+        scene.burst(x, y, { count: 56, speed: 0.75, size: 2.5, color: COLORS.gold, life: 900 });
+        scene.shake(0.45);
+      }
+      node.gold = Math.min(1, node.gold + dt / GILD_AREA);
+      if (node.gold === 1) scene.wave(...onScreen(0, 0), { from: 10, to: 130, time: 700, color: COLORS.gold, sides: 4 });
+    }
+  }
+
+  // A crystal that is turning, or has turned, to gold (t: 0 to 1).
+  function drawCrystal(ctx, x, y, r, t, look) {
+    const size = r * (1 + 0.2 * Math.sin(t * Math.PI));
+    if (t < 1) crystal(ctx, x, y, size, look);
+    if (t <= 0) return;
+    crystal(ctx, x, y, size, { ...look, gold: true, opacity: look.opacity * t });
+    if (t < 1) glow(ctx, x, y, size * 2, COLORS.ice, Math.sin(t * Math.PI) * look.opacity);
   }
 
   function placeButtons() {
@@ -350,12 +394,12 @@ function buildTree(root, firstArea, firstHabit) {
       }
       if (!done || still) return;
       const box = source.getBoundingClientRect();
-      sparksAt(box.left + box.width / 2, box.top + box.height / 2, node.area.color);
+      sparksAt(box.left + box.width / 2, box.top + box.height / 2, COLORS.gold);
       if (date !== today) return;
       const emblem = panel.querySelector(".habit-emblem").getBoundingClientRect();
       const [x, y] = [emblem.left + emblem.width / 2, emblem.top + emblem.height / 2];
-      scene.wave(x, y, { from: 40, to: 460, time: 700, color: node.area.color, width: 5, sides: 4 });
-      scene.burst(x, y, { count: 40, speed: 0.9, size: 2.4, color: node.area.color, life: 800 });
+      scene.wave(x, y, { from: 40, to: 460, time: 700, color: COLORS.gold, width: 5, sides: 4 });
+      scene.burst(x, y, { count: 40, speed: 0.9, size: 2.4, color: COLORS.gold, life: 800 });
     }
     sync();
 
@@ -475,43 +519,22 @@ function buildTree(root, firstArea, firstHabit) {
   }
 
   // A line of energy from a to b, lit up to `reach`, with a signal travelling along it.
-  function drawLink(ctx, a, b, reach, opacity, color, signal) {
+  function drawLink(ctx, a, b, reach, opacity, color, signal, width = 1.25) {
     if (reach <= 0 || opacity <= 0.01) return;
     const x = lerp(a[0], b[0], reach);
     const y = lerp(a[1], b[1], reach);
     ctx.globalAlpha = opacity * 0.22;
     ctx.strokeStyle = color;
-    ctx.lineWidth = 5;
+    ctx.lineWidth = width + 3.75;
     ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(x, y); ctx.stroke();
     ctx.globalAlpha = opacity * 0.85;
-    ctx.lineWidth = 1.25;
+    ctx.lineWidth = width;
     ctx.stroke();
     ctx.globalAlpha = 1;
     if (reach < 1) glow(ctx, x, y, 22, COLORS.ice, opacity);
     else if (signal >= 0 && signal <= 1) {
       glow(ctx, lerp(a[0], b[0], signal), lerp(a[1], b[1], signal), 13, COLORS.ice, opacity * Math.sin(signal * Math.PI));
     }
-  }
-
-  // The mark of something done today, on the upper right of its crystal.
-  function drawTick(ctx, x, y, r, opacity) {
-    if (opacity <= 0.01 || r <= 0) return;
-    glow(ctx, x, y, r * 2.2, COLORS.ice, 0.5 * opacity);
-    ctx.globalAlpha = opacity;
-    shape(ctx, x, y, r, 4);
-    ctx.fillStyle = COLORS.ice;
-    ctx.fill();
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = COLORS.abyss;
-    ctx.stroke();
-    ctx.lineWidth = r * 0.2;
-    ctx.lineCap = ctx.lineJoin = "round";
-    ctx.beginPath();
-    ctx.moveTo(x - r * 0.34, y + r * 0.02);
-    ctx.lineTo(x - r * 0.08, y + r * 0.27);
-    ctx.lineTo(x + r * 0.36, y - r * 0.22);
-    ctx.stroke();
-    ctx.globalAlpha = 1;
   }
 
   function drawName(ctx, text, x, y, opacity, size) {
@@ -531,6 +554,7 @@ function buildTree(root, firstArea, firstHabit) {
 
   function paint(scene, dt) {
     advance(dt);
+    gild(dt);
     const { ctx } = scene;
     const zoomed = cam.s * DIVE_ZOOM ** dive;
     const centre = clamp01(dive * 2.2);
@@ -583,7 +607,11 @@ function buildTree(root, firstArea, firstHabit) {
       const reach = ease.out(span(wake, 0.2 + i * 0.03, 0.6 + i * 0.03));
       // Each link sends a signal now and then, one area after another.
       const signal = ((time / 1100 + nodes.length - i) % (nodes.length * 1.2));
-      drawLink(ctx, core, node.at, reach, others * 0.9, COLORS.system, signal);
+      if (node.gold < 1) drawLink(ctx, core, node.at, reach, others * 0.9, COLORS.system, signal);
+      // All done today: the gold runs from the area to the core, then steps back with the rest
+      // of the tree (inside an area it would look like a second line to one of its habits).
+      const shine = lerp(share, others, span(node.gold, 0.85, 1));
+      drawLink(ctx, node.at, core, Math.min(reach, span(node.gold, 0.3, 0.8)), shine * 0.95, COLORS.gold, signal, 2.5);
       const open = clamp01(node.open);
       if (open > 0) {
         node.subs.forEach((sub, j) => {
@@ -592,7 +620,10 @@ function buildTree(root, firstArea, firstHabit) {
           const e = mine && action ? ease.back(t) : t;
           sub.grow = e;
           sub.at = onScreen(lerp(node.x, sub.x, e), lerp(node.y, sub.y, e));
-          drawLink(ctx, node.at, sub.at, clamp01(t * 1.6), share * clamp01(t * 2), node.area.color, (time / 1300 + j * 0.9) % 2.2);
+          const there = clamp01(t * 1.6);
+          const beat = (time / 1300 + j * 0.9) % 2.2;
+          if (sub.gold < 1) drawLink(ctx, node.at, sub.at, there, share * clamp01(t * 2), COLORS.system, beat); // blue: only what is done looks gold
+          drawLink(ctx, sub.at, node.at, Math.min(there, span(sub.gold, 0.4, 1)), share * clamp01(t * 2), COLORS.gold, beat, 2.5);
         });
       }
     });
@@ -611,12 +642,12 @@ function buildTree(root, firstArea, firstHabit) {
       if (r <= 0) return;
       const [x, y] = node.at;
       const breathe = 0.85 + 0.15 * Math.sin(time / 1100 + i * 1.3);
-      glow(ctx, x, y, r * 2.1, COLORS.system, 0.3 * share * breathe);
+      glow(ctx, x, y, r * 2.1, COLORS.system, 0.3 * share * breathe * (1 - node.gold));
+      glow(ctx, x, y, r * 2.4, COLORS.gold, 0.5 * share * born * breathe * node.gold);
       if (mine) glow(ctx, x, y, r * 3.2, node.area.color, 0.6 * visible * dim * breathe);
-      crystal(ctx, x, y, r, { sides: 6, icon: node.area.icon, opacity: share * born });
+      drawCrystal(ctx, x, y, r, span(node.gold, 0, 0.4), { sides: 6, icon: node.area.icon, opacity: share * born });
       // While the tree wakes up, each crystal lights up as the energy reaches it.
       if (born > 0 && born < 1) glow(ctx, x, y, r * 2.4, COLORS.ice, 1 - born);
-      if (node.done) drawTick(ctx, x + r * 0.72, y - r * 0.72, Math.max(11, r * 0.36), share * born);
       drawName(ctx, node.area.name, x, y + HUB_R * shown.s + 8, share * born * (mine ? 1 : 1 - dim), 16);
 
       if (node.open <= 0) return;
@@ -627,9 +658,9 @@ function buildTree(root, firstArea, firstHabit) {
         const squeeze = diving ? 1 - 0.18 * charge * (dive > 0 ? 0 : 1) : 1;
         const subR = Math.max(0, SUB_R * shown.s * sub.grow * squeeze);
         const strength = share * (sub.off ? 0.4 : 1); // a habit not for today steps back
-        glow(ctx, sx, sy, subR * (sub.done ? 2.8 : 2.2), node.area.color, (sub.done ? 0.95 : 0.45) * strength * breathe);
-        crystal(ctx, sx, sy, subR, { sides: 4, icon: sub.habit.icon, opacity: strength * clamp01(sub.grow) });
-        if (sub.done) drawTick(ctx, sx + subR * 0.56, sy - subR * 0.56, subR * 0.36, share * clamp01(sub.grow) * (diving ? 1 - charge : 1));
+        glow(ctx, sx, sy, subR * 2.2, node.area.color, 0.45 * strength * breathe * (1 - sub.gold));
+        glow(ctx, sx, sy, subR * 2.6, COLORS.gold, 0.7 * strength * breathe * sub.gold);
+        drawCrystal(ctx, sx, sy, subR, span(sub.gold, 0, 0.7), { sides: 4, icon: sub.habit.icon, opacity: strength * clamp01(sub.grow) });
         if (diving) glow(ctx, sx, sy, subR * (1.6 + charge * 1.6), COLORS.ice, charge * visible);
         drawName(ctx, sub.habit.name, sx, sy + SUB_R * shown.s + 6, (sub.off ? 0.6 : 1) * share * clamp01(sub.grow * 2 - 1) * (diving ? 1 - charge : 1), 16);
       });
@@ -637,6 +668,8 @@ function buildTree(root, firstArea, firstHabit) {
   }
 
   readToday();
+  // What was already done when the tree appears is gold from the start.
+  nodes.forEach((node) => [node, ...node.subs].forEach((item) => { item.gold = item.done ? 1 : 0; }));
   const scene = new Scene(canvas, { draw: paint, resized });
   go(firstArea, firstHabit, false);
   title.textContent ||= "Habits";
