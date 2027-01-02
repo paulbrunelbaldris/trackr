@@ -4,9 +4,10 @@
 // Routes: #/habits (whole tree), #/habits/<area> (zoomed in), #/habits/<area>/<habit>.
 // The three are one scene that stays on screen: changing route only moves the camera.
 // The tree is painted on a canvas; invisible buttons on top take the taps (and VoiceOver).
-import { el, svg } from "../../js/ui.js";
-import { COLORS, Scene, clamp01, crystal, ease, glow, lerp, reduceMotion, seal, span } from "../../js/fx.js";
+import { el, formatDay, svg, todayISO } from "../../js/ui.js";
+import { COLORS, Scene, clamp01, crystal, ease, glow, lerp, reduceMotion, seal, shape, span, sparksAt } from "../../js/fx.js";
 import { AREAS, findArea, findHabit } from "./structure.js";
+import * as store from "./store.js";
 
 // The tree has its own coordinates ("world units"), with the core at 0,0.
 const CORE_R = 30;
@@ -29,6 +30,11 @@ const RISE = 350;    // back out of a habit
 let current = null;    // the scene on screen
 let wokenUp = false;   // the full wake-up plays once per launch of the app
 
+// Back in the app, perhaps on another day than when it was left.
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && current?.node.isConnected) current.newDay();
+});
+
 export function renderHabits(root, areaId = null) {
   if (areaId && !findArea(areaId)) { location.replace("#/habits"); return; }
   show(root, areaId, null);
@@ -38,7 +44,6 @@ export function renderHabit(root, areaId, habitId) {
   const area = findArea(areaId);
   const habit = findHabit(area, habitId);
   if (!habit) { location.replace(area ? `#/habits/${area.id}` : "#/habits"); return; }
-  if (habit.href) { location.replace(habit.href); return; }
   show(root, areaId, habitId);
 }
 
@@ -46,6 +51,8 @@ function show(root, areaId, habitId) {
   if (current && root.contains(current.node)) current.go(areaId, habitId);
   else current = buildTree(root, areaId, habitId);
 }
+
+const weekdayName = (iso) => formatDay(iso, { weekday: true }).split(" ")[0];
 
 // ---- Layout -------------------------------------------------------------------------------
 
@@ -63,7 +70,7 @@ function layout() {
       const a = up - spread / 2 + (n > 1 ? (spread * j) / (n - 1) : 0);
       return { habit, x: x + Math.cos(a) * SUB_DIST, y: y + Math.sin(a) * SUB_DIST };
     });
-    return { area, x, y, subs, open: 0 };
+    return { area, x, y, subs, open: 0, done: false };
   });
 }
 
@@ -103,6 +110,7 @@ function buildTree(root, firstArea, firstHabit) {
   let charge = 0;      // glow of the habit gathering energy
   let squash = 1;      // the tapped area gives way for an instant
   let flash = 0;
+  let today = todayISO();
 
   const byId = (id) => nodes.find((n) => n.area.id === id);
 
@@ -110,22 +118,36 @@ function buildTree(root, firstArea, firstHabit) {
   nodes.forEach((node) => {
     node.button = el("button", {
       class: "tree-tap", type: "button",
-      "aria-label": `${node.area.name}: ${node.area.habits.map((h) => h.name).join(", ")}`,
     });
     node.button.addEventListener("click", () => {
       location.hash = focusId === node.area.id ? "#/habits" : `#/habits/${node.area.id}`;
     });
     taps.append(node.button);
     node.subs.forEach((sub) => {
-      sub.button = el("button", { class: "tree-tap", type: "button", "aria-label": sub.habit.label || sub.habit.name });
-      sub.button.addEventListener("click", () => {
-        // A habit that lives in another tab plays the same dive, then goes there.
-        if (sub.habit.href) plunge(node, sub, () => { location.hash = sub.habit.href; });
-        else location.hash = `#/habits/${node.area.id}/${sub.habit.id}`;
-      });
+      sub.button = el("button", { class: "tree-tap", type: "button" });
+      sub.button.addEventListener("click", () => { location.hash = `#/habits/${node.area.id}/${sub.habit.id}`; });
       taps.append(sub.button);
     });
   });
+
+  // What the tree says about today: habits done, habits not for today, areas with all done.
+  // Read from the store only here, not on every frame.
+  function readToday() {
+    today = todayISO();
+    nodes.forEach((node) => {
+      node.subs.forEach((sub) => {
+        const { habit } = sub;
+        sub.off = Boolean(habit.days) && !store.isDue(habit, today);
+        sub.done = !sub.off && Boolean(habit.days) && store.isDone(habit.id, today);
+        const state = sub.done ? ", done today" : sub.off ? ", not today" : "";
+        sub.button.setAttribute("aria-label", (habit.label || habit.name) + state);
+      });
+      const due = node.subs.filter((sub) => sub.habit.days && !sub.off);
+      node.done = due.length > 0 && due.every((sub) => sub.done);
+      node.button.setAttribute("aria-label",
+        `${node.area.name}: ${node.area.habits.map((h) => h.name).join(", ")}${node.done ? ". All done today" : ""}`);
+    });
+  }
 
   function placeButtons() {
     const put = (button, on, x, y, r) => {
@@ -243,8 +265,8 @@ function buildTree(root, firstArea, firstHabit) {
     });
   }
 
-  // Through a habit. after() runs on the other side.
-  function plunge(node, sub, after) {
+  // Through a habit, into its window.
+  function plunge(node, sub) {
     diveAt = sub;
     aura = node.area.color;
     const at = () => onScreen(sub.x, sub.y);
@@ -265,9 +287,9 @@ function buildTree(root, firstArea, firstHabit) {
           scene.burst(x, y, { count: 54, speed: 1.1, size: 2.6, color: aura, life: 700 });
         }],
         // The window starts to open while the camera is still arriving.
-        ...(after ? [] : [[CHARGE + 250, () => openPanel(node, sub, true)]]),
+        [CHARGE + 250, () => openPanel(node, sub, true)],
       ],
-      done: () => { dive = 1; if (after) after(); else if (!panel) openPanel(node, sub, false); },
+      done: () => { dive = 1; if (!panel) openPanel(node, sub, false); },
     });
   }
 
@@ -281,6 +303,7 @@ function buildTree(root, firstArea, firstHabit) {
   function openPanel(node, sub, animated) {
     closePanel(false);
     const { habit } = sub;
+    const log = habit.days ? dayLog(node, habit) : [];
     panel = el("section", { class: `habit-panel${animated ? " is-opening" : ""}`, style: `--area:${node.area.color}`, "aria-labelledby": "habit-name" },
       el("div", { class: "sys-window habit-window" },
         svg("svg", { class: "habit-emblem", viewBox: "0 0 100 100", "aria-hidden": "true" },
@@ -288,7 +311,67 @@ function buildTree(root, firstArea, firstHabit) {
           svg("path", { class: "emblem-face", d: "M50 14l36 36-36 36-36-36z" }),
           svg("path", { class: "emblem-icon", d: habit.icon, transform: "translate(29 29) scale(1.75)" })),
         el("h2", { class: "habit-name", id: "habit-name" }, habit.label || habit.name)));
+    panel.querySelector(".habit-window").append(...log);
+    panel.classList.toggle("is-done", sub.done);
     stage.append(panel);
+  }
+
+  // The week, Monday to Sunday (a tap corrects a past day), and the button for today.
+  function dayLog(node, habit) {
+    const mark = store.isDue(habit, today) ? el("button", { class: "button habit-mark", type: "button" }) : null;
+    const days = store.weekOf(today).map((date) => {
+      const letter = el("span", { class: "week-letter", "aria-hidden": "true" }, weekdayName(date)[0]);
+      const attrs = { class: `week-day${date === today ? " is-today" : ""}` };
+      if (!store.isDue(habit, date)) return { date, node: el("span", attrs, letter) };
+      const button = el("button", {
+        ...attrs, type: "button", disabled: date > today ? "" : null,
+        "aria-label": date === today ? "Today" : formatDay(date, { weekday: true }),
+      }, letter, el("span", { class: "week-gem", "aria-hidden": "true" }));
+      button.addEventListener("click", () => change(date, button.querySelector(".week-gem")));
+      return { date, node: button, button };
+    });
+    mark?.addEventListener("click", () => change(today, mark));
+
+    function sync() {
+      days.forEach(({ date, button }) => button?.setAttribute("aria-pressed", String(store.isDone(habit.id, date))));
+      if (!mark) return;
+      const done = store.isDone(habit.id, today);
+      mark.textContent = done ? "Done" : "Mark as done";
+      mark.classList.toggle("is-done", done);
+    }
+    function change(date, source) {
+      store.toggle(habit.id, date);
+      readToday();
+      sync();
+      const done = store.isDone(habit.id, date);
+      if (date === today) {
+        panel.classList.remove("is-opening"); // its animation would hide the emblem's
+        panel.classList.toggle("is-done", done);
+      }
+      if (!done || still) return;
+      const box = source.getBoundingClientRect();
+      sparksAt(box.left + box.width / 2, box.top + box.height / 2, node.area.color);
+      if (date !== today) return;
+      const emblem = panel.querySelector(".habit-emblem").getBoundingClientRect();
+      const [x, y] = [emblem.left + emblem.width / 2, emblem.top + emblem.height / 2];
+      scene.wave(x, y, { from: 40, to: 460, time: 700, color: node.area.color, width: 5, sides: 4 });
+      scene.burst(x, y, { count: 40, speed: 0.9, size: 2.4, color: node.area.color, life: 800 });
+    }
+    sync();
+
+    return [
+      el("div", { class: "habit-week", role: "group", "aria-label": "This week" }, ...days.map((d) => d.node)),
+      el("div", { class: "habit-actions" },
+        mark || el("p", { class: "habit-next" }, `Next: ${weekdayName(store.nextDue(habit, today))}`),
+        habit.link ? el("a", { class: "button habit-link", href: habit.link.href }, habit.link.label) : null),
+    ];
+  }
+
+  function newDay() {
+    if (today === todayISO()) return;
+    readToday();
+    if (panel && inside) openPanel(byId(focusId), inside, false);
+    if (still) redraw();
   }
   function closePanel(animated) {
     const old = panel;
@@ -303,6 +386,7 @@ function buildTree(root, firstArea, firstHabit) {
   // ---- Going from one place to another ----
   function go(areaId, habitId, animated = true) {
     const wasInside = inside;
+    newDay();
     if (areaId === focusId && habitId === (wasInside?.habit.id ?? null)) { settle(); closeStray(); return; }
     settle();
     const node = areaId ? byId(areaId) : null;
@@ -315,7 +399,7 @@ function buildTree(root, firstArea, firstHabit) {
     back.setAttribute("aria-label", sub ? `Back to ${node.area.name}` : "Back to all areas");
     placeButtons();
 
-    if (sub && animated && sameArea && !wasInside) { plunge(node, sub, null); return; }
+    if (sub && animated && sameArea && !wasInside) { plunge(node, sub); return; }
     if (!sub && animated && wasInside) {
       // Out of the habit; further out too if the whole tree was asked for.
       rise(sameArea ? null : () => zoom(areaId));
@@ -407,6 +491,27 @@ function buildTree(root, firstArea, firstHabit) {
     else if (signal >= 0 && signal <= 1) {
       glow(ctx, lerp(a[0], b[0], signal), lerp(a[1], b[1], signal), 13, COLORS.ice, opacity * Math.sin(signal * Math.PI));
     }
+  }
+
+  // The mark of something done today, on the upper right of its crystal.
+  function drawTick(ctx, x, y, r, opacity) {
+    if (opacity <= 0.01 || r <= 0) return;
+    glow(ctx, x, y, r * 2.2, COLORS.ice, 0.5 * opacity);
+    ctx.globalAlpha = opacity;
+    shape(ctx, x, y, r, 4);
+    ctx.fillStyle = COLORS.ice;
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = COLORS.abyss;
+    ctx.stroke();
+    ctx.lineWidth = r * 0.2;
+    ctx.lineCap = ctx.lineJoin = "round";
+    ctx.beginPath();
+    ctx.moveTo(x - r * 0.34, y + r * 0.02);
+    ctx.lineTo(x - r * 0.08, y + r * 0.27);
+    ctx.lineTo(x + r * 0.36, y - r * 0.22);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
   }
 
   function drawName(ctx, text, x, y, opacity, size) {
@@ -511,6 +616,7 @@ function buildTree(root, firstArea, firstHabit) {
       crystal(ctx, x, y, r, { sides: 6, icon: node.area.icon, opacity: share * born });
       // While the tree wakes up, each crystal lights up as the energy reaches it.
       if (born > 0 && born < 1) glow(ctx, x, y, r * 2.4, COLORS.ice, 1 - born);
+      if (node.done) drawTick(ctx, x + r * 0.72, y - r * 0.72, Math.max(11, r * 0.36), share * born);
       drawName(ctx, node.area.name, x, y + HUB_R * shown.s + 8, share * born * (mine ? 1 : 1 - dim), 16);
 
       if (node.open <= 0) return;
@@ -520,14 +626,17 @@ function buildTree(root, firstArea, firstHabit) {
         const diving = sub === diveAt && (charge > 0 || dive > 0);
         const squeeze = diving ? 1 - 0.18 * charge * (dive > 0 ? 0 : 1) : 1;
         const subR = Math.max(0, SUB_R * shown.s * sub.grow * squeeze);
-        glow(ctx, sx, sy, subR * 2.2, node.area.color, 0.45 * share * breathe);
-        crystal(ctx, sx, sy, subR, { sides: 4, icon: sub.habit.icon, opacity: share * clamp01(sub.grow) });
+        const strength = share * (sub.off ? 0.4 : 1); // a habit not for today steps back
+        glow(ctx, sx, sy, subR * (sub.done ? 2.8 : 2.2), node.area.color, (sub.done ? 0.95 : 0.45) * strength * breathe);
+        crystal(ctx, sx, sy, subR, { sides: 4, icon: sub.habit.icon, opacity: strength * clamp01(sub.grow) });
+        if (sub.done) drawTick(ctx, sx + subR * 0.56, sy - subR * 0.56, subR * 0.36, share * clamp01(sub.grow) * (diving ? 1 - charge : 1));
         if (diving) glow(ctx, sx, sy, subR * (1.6 + charge * 1.6), COLORS.ice, charge * visible);
-        drawName(ctx, sub.habit.name, sx, sy + SUB_R * shown.s + 6, share * clamp01(sub.grow * 2 - 1) * (diving ? 1 - charge : 1), 16);
+        drawName(ctx, sub.habit.name, sx, sy + SUB_R * shown.s + 6, (sub.off ? 0.6 : 1) * share * clamp01(sub.grow * 2 - 1) * (diving ? 1 - charge : 1), 16);
       });
     });
   }
 
+  readToday();
   const scene = new Scene(canvas, { draw: paint, resized });
   go(firstArea, firstHabit, false);
   title.textContent ||= "Habits";
@@ -539,5 +648,5 @@ function buildTree(root, firstArea, firstHabit) {
     scene.start();
     if (!firstHabit) wakeUp();
   }
-  return { node: stage, go };
+  return { node: stage, go, newDay };
 }

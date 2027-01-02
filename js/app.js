@@ -151,7 +151,7 @@ async function renderSettings(root) {
     }
   });
 
-  // Backup: tasks, goals and calendar events live only on this phone, so keep a copy in Files.
+  // Backup: tasks, goals, calendar events and habits live only on this phone, so keep a copy in Files.
   const exportButton = el("button", { class: "button secondary", type: "button" }, "Export backup");
   const importButton = el("button", { class: "button secondary", type: "button" }, "Import backup");
   const fileInput = el("input", { type: "file", accept: "application/json,.json", class: "visually-hidden", tabindex: "-1" });
@@ -179,12 +179,13 @@ async function renderSettings(root) {
     if (!file) return;
     try {
       const backup = readBackup(await file.text());
-      const what = backup.calendar ? "tasks, goals and calendar events" : "tasks and goals";
+      const what = backup.habits ? "tasks, goals, calendar events and habits"
+        : backup.calendar ? "tasks, goals and calendar events" : "tasks and goals";
       if (!confirm(`Replace the ${what} on this phone with the ones in this backup?`)) return;
       const { todos, goals, events } = restoreBackup(backup);
       backupStatus.textContent = events === undefined
         ? `Backup restored: ${todos} tasks and ${goals} goals.`
-        : `Backup restored: ${todos} tasks, ${goals} goals and ${events} events.`;
+        : `Backup restored: ${todos} tasks, ${goals} goals and ${events} events${backup.habits ? ", and your habits" : ""}.`;
     } catch (err) {
       backupStatus.textContent = err.message || "Couldn't read this file.";
     }
@@ -200,7 +201,7 @@ async function renderSettings(root) {
     el("section", { class: "settings-group", "aria-label": "Backup" },
       el("h2", { class: "section-title" }, "Backup"),
       el("p", { class: "hint" },
-        "Your tasks, goals and calendar events are saved only on this phone. Export a copy now and then (e.g. to Files), and import it if you reinstall the app."),
+        "Your tasks, goals, calendar events and habits are saved only on this phone. Export a copy now and then (e.g. to Files), and import it if you reinstall the app."),
       el("div", { class: "row" }, exportButton, importButton),
       fileInput,
       backupStatus),

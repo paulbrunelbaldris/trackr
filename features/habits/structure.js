@@ -1,8 +1,12 @@
 // The habit areas and their habits, as drawn in the Habits skill tree.
 // Add an area or a habit here and the tree places it on its own.
-// What happens inside each habit is designed later, habit by habit (e.g. the gym routine for
-// Training); for now each one opens its own window, unless it has an href.
+// `days` (1 = Monday … 7 = Sunday) are the days a habit is for: its window then shows the week and
+// a button to mark it as done. Habits without `days` are designed later, one by one (e.g. the gym
+// routine for Training); for now their window has only their emblem and name.
+// `link` adds a button to another tab. An id is also the key of the saved days: don't change it.
 // `color` is the area's aura, seen once it is opened. Icons are 24×24 stroke paths.
+const EVERY_DAY = [1, 2, 3, 4, 5, 6, 7];
+
 export const AREAS = [
   {
     id: "sport",
@@ -30,8 +34,8 @@ export const AREAS = [
     color: "#5CB8FF",
     icon: "M12 6.5C10 5 7 4.5 4 5v12.5c3-.5 6 0 8 1.5 2-1.5 5-2 8-1.5V5c-3-.5-6 0-8 1.5zM12 6.5V19",
     habits: [
-      { id: "briefing", name: "Briefing", label: "Morning briefing", href: "#/today", icon: "M5 5h14v14H5zM8 9h8M8 12.5h8M8 16h4" },
-      { id: "book", name: "Book", icon: "M6 4.5h11.5v15h-10A1.5 1.5 0 0 1 6 18zM6 18a1.5 1.5 0 0 1 1.5-1.5h10M9.5 8.5H14" },
+      { id: "briefing", name: "Briefing", label: "Morning briefing", days: EVERY_DAY, link: { label: "Open News", href: "#/today" }, icon: "M5 5h14v14H5zM8 9h8M8 12.5h8M8 16h4" },
+      { id: "book", name: "Book", days: EVERY_DAY, icon: "M6 4.5h11.5v15h-10A1.5 1.5 0 0 1 6 18zM6 18a1.5 1.5 0 0 1 1.5-1.5h10M9.5 8.5H14" },
     ],
   },
   {
@@ -50,8 +54,8 @@ export const AREAS = [
     color: "#FFC457",
     icon: "M10.3 18.3l8-8a3.3 3.3 0 0 0-4.6-4.6l-8 8a3.3 3.3 0 0 0 4.6 4.6zM9.7 9.7l4.6 4.6",
     habits: [
-      { id: "vitamin-d", name: "Vitamin D", icon: "M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4" },
-      { id: "creatine", name: "Creatine", icon: "M7 8v10.5a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2V8M5.5 4h13v4h-13zM7 12.5h10M7 16.5h10" },
+      { id: "vitamin-d", name: "Vitamin D", days: EVERY_DAY, icon: "M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4" },
+      { id: "creatine", name: "Creatine", days: EVERY_DAY, icon: "M7 8v10.5a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2V8M5.5 4h13v4h-13zM7 12.5h10M7 16.5h10" },
     ],
   },
   {
@@ -60,8 +64,8 @@ export const AREAS = [
     color: "#FF85C8",
     icon: "M12 3.5c3 3.6 5.5 6.8 5.5 10a5.5 5.5 0 0 1-11 0c0-3.2 2.5-6.4 5.5-10zM9.3 13.8a2.8 2.8 0 0 0 2.2 2.7",
     habits: [
-      { id: "cream", name: "Cream", icon: "M4.5 11h15v6a3 3 0 0 1-3 3h-9a3 3 0 0 1-3-3zM6 7.5h12V11H6zM9 4.5h6" },
-      { id: "exfoliator", name: "Exfoliator", icon: "M10.5 4c.7 4.5 2 5.8 6.5 6.5-4.5.7-5.8 2-6.5 6.5-.7-4.5-2-5.8-6.5-6.5 4.5-.7 5.8-2 6.5-6.5zM18 15.5c.3 1.9.9 2.4 2.5 2.7-1.6.3-2.2.9-2.5 2.6-.3-1.7-.9-2.3-2.5-2.6 1.6-.3 2.2-.8 2.5-2.7z" },
+      { id: "cream", name: "Cream", days: EVERY_DAY, icon: "M4.5 11h15v6a3 3 0 0 1-3 3h-9a3 3 0 0 1-3-3zM6 7.5h12V11H6zM9 4.5h6" },
+      { id: "exfoliator", name: "Exfoliator", days: [3, 6], icon: "M10.5 4c.7 4.5 2 5.8 6.5 6.5-4.5.7-5.8 2-6.5 6.5-.7-4.5-2-5.8-6.5-6.5 4.5-.7 5.8-2 6.5-6.5zM18 15.5c.3 1.9.9 2.4 2.5 2.7-1.6.3-2.2.9-2.5 2.6-.3-1.7-.9-2.3-2.5-2.6 1.6-.3 2.2-.8 2.5-2.7z" },
     ],
   },
 ];
